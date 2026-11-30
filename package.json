@@ -20,6 +20,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
+    "release:plan": "bun scripts/release.ts",
     "test": "bun test ./scripts && bun --filter './packages/*' test",
     "typecheck": "tsc -p . && bun --filter './packages/*' typecheck",
     "verify": "bun scripts/verify-package.ts"
