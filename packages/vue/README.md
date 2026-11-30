@@ -1,7 +1,7 @@
 # @mirafive/vue
 
 MIRA FIVE for Vue 3: consent-aware analytics and revenue attribution as a plugin, with
-`useMira()`, `useIdentify()` and `$mira` in templates. Built on
+`useMira()`, `useIdentify()`, `useTrackOnMount()` and `$mira` in templates. Built on
 [`@mirafive/web`](https://github.com/mirafive/sdk-js/tree/main/packages/web), which follows your consent banner and
 captures pageviews (also on client-side navigation) on its own. Safe for server rendering; no
 dependencies besides MIRA FIVE's own. On Nuxt, use
@@ -26,14 +26,16 @@ createApp(App)
 
 ```vue
 <script setup lang="ts">
-import { useIdentify, useMira } from "@mirafive/vue";
+import { useIdentify, useMira, useTrackOnMount } from "@mirafive/vue";
 
 const mira = useMira();
 const session = useSession();
+useTrackOnMount("pricing_viewed");
 // Identifies on sign-in, resets on sign-out.
 useIdentify(
   () => session.value?.user.id,
   () => ({ plan: session.value?.user.plan }),
+  () => ({ externalIds: { stripe_customer: session.value?.user.stripeId } }),
 );
 </script>
 
@@ -45,12 +47,14 @@ useIdentify(
 
 ## API
 
-| Export                                    | What it does                                                                                                                                                                                              |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMiraPlugin(options \| { client })` | The plugin. Takes every `@mirafive/web` option (`key`, `host`, `consent`, `autocapture`, `adapters`, `debug`), or a client you made with `createMira()`. The client starts in the browser, once per page. |
-| `useMira<Events>()`                       | The client. On a server or without the plugin, a stand-in that does nothing.                                                                                                                              |
-| `useIdentify(userId, traits?)`            | Refs or getters. `identify` when the id appears or changes, `reset` when it goes away.                                                                                                                    |
-| `$mira`                                   | The client in templates.                                                                                                                                                                                  |
+| Export                                    | What it does                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `createMiraPlugin(options \| { client })` | The plugin. Takes every `@mirafive/web` option (`key`, `host`, `consent`, `autocapture`, `adapters`, `debug`), or a client you made with `createMira()`. The client starts in the browser, once per page; a later plugin with another key gets the same client (with Vue's development build the console says so). |
+| `useMira<Events>()`                       | The client. On a server or without the plugin, a stand-in that does nothing.                                                                                                                                                                                                                                       |
+| `useIdentify(userId, traits?, options?)`  | Refs or getters. `identify` when the id appears or changes, `reset` when it goes away. `options.externalIds` links the person's ids in other systems (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`).                                                                          |
+| `useTrackOnMount(name, properties?)`      | One event when the component is mounted (in the browser). `$non_interaction: true` marks an event the person did not cause.                                                                                                                                                                                        |
+| `eventIdFor(key)`                         | A stable event id for a business key (`await eventIdFor("order:123:paid")`), the same in every SDK.                                                                                                                                                                                                                |
+| `$mira`                                   | The client in templates.                                                                                                                                                                                                                                                                                           |
 
 ## For AI coding assistants
 

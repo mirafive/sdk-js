@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.1.0 — 2026-11-30
+
+### Added
+
+- `useTrackOnMount(name, properties?)`: one event when the component is mounted, as in
+  `@mirafive/react`. `$non_interaction: true` works with typed events.
+- `useIdentify(userId, traits, options)` takes `@mirafive/web`'s identify options (a ref, a getter
+  or a value), so `externalIds` (Stripe, RevenueCat, Shopify, Shopware) link the person's money to
+  this user.
+- `eventIdFor` is exported, for stable event ids without importing `@mirafive/web`.
+
+### Fixed
+
+- A second `createMiraPlugin` with another key (two apps on one page, a changed config) still uses
+  the page's first client, as before, and now says so once in the console when the app runs Vue's
+  development build.
+
 ## 2.0.3 — 2026-11-23
 
 ### Changed

@@ -1,25 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
+import { createNoopMira } from "@mirafive/web";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 
 import { createMiraPlugin, useIdentify, useMira } from "./index";
 
 function recorder(calls: string[]) {
-  const nothing = () => {};
   return {
-    init: nothing,
-    page: nothing,
+    ...createNoopMira(),
     track: (name: string) => void calls.push(`track:${name}`),
-    survey: nothing,
     identify: (id: string) => void calls.push(`identify:${id}`),
-    group: nothing,
-    consent: nothing,
-    setLocation: nothing,
     reset: () => void calls.push("reset"),
-    flush: () => Promise.resolve(),
-    status: { analytics: "unknown", marketing: "unknown" } as const,
-    anonymousId: undefined,
   };
 }
 

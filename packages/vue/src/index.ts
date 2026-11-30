@@ -2,6 +2,7 @@ import {
   createMira,
   createNoopMira,
   type EventMap,
+  type IdentifyOptions,
   type Mira,
   type MiraOptions,
 } from "@mirafive/web";
@@ -18,7 +19,16 @@ import {
  * mira.track("signup_started", { plan: "pro" });
  * ```
  */
-import { inject, toValue, watch, type InjectionKey, type MaybeRefOrGetter, type Plugin } from "vue";
+import {
+  inject,
+  onMounted,
+  toValue,
+  watch,
+  type InjectionKey,
+  type MaybeRefOrGetter,
+  type Plugin,
+  warn,
+} from "vue";
 
 export type {
   AutocaptureOptions,
@@ -29,13 +39,22 @@ export type {
   MiraOptions,
   SurveyInput,
 } from "@mirafive/web";
+export { eventIdFor } from "@mirafive/web";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- a client of any event map
 type AnyMira = Mira<any>;
 
 const key: InjectionKey<AnyMira> = Symbol("mirafive");
 const noop = createNoopMira();
-let shared: AnyMira | undefined;
+let shared: { client: AnyMira; key: string } | undefined;
+const warned = new Set<string>();
+
+// Vue's `warn` is a no-op in its production build, so the app's own build decides.
+function warnInDevelopment(message: string): void {
+  if (warned.has(message)) return;
+  warned.add(message);
+  warn(`MIRA FIVE: ${message}`);
+}
 
 declare module "vue" {
   interface ComponentCustomProperties {
@@ -54,8 +73,15 @@ export function createMiraPlugin(input: MiraOptions | { client: AnyMira }): Plug
       let client: AnyMira = noop;
       if ("client" in input) client = input.client;
       else if (typeof window !== "undefined") {
-        if (input.key) client = shared ??= createMira(input);
-        else
+        if (input.key) {
+          if (shared && shared.key !== input.key) {
+            warnInDevelopment(
+              "the public key changed after the client was created; the first key stays",
+            );
+          }
+          shared ??= { client: createMira(input), key: input.key };
+          client = shared.client;
+        } else
           console.warn(
             "MIRA FIVE: no public key: pass { key } to createMiraPlugin. Nothing is sent.",
           );
@@ -67,27 +93,55 @@ export function createMiraPlugin(input: MiraOptions | { client: AnyMira }): Plug
 }
 
 /** The client; without the plugin or on a server, a stand-in whose calls do nothing. */
-export function useMira<Events extends EventMap = EventMap>(): Mira<Events> {
-  return inject(key, noop) as Mira<Events>;
+export function useMira<Events extends EventMap = EventMap>(): Mira<Events>;
+export function useMira(): AnyMira {
+  return inject(key, noop);
+}
+
+/**
+ * Tracks one event when the component is mounted, in the browser only. `$non_interaction: true`
+ * marks an event the person did not cause (it starts no visit).
+ *
+ * ```ts
+ * useTrackOnMount("pricing_viewed", { plan: "pro" });
+ * ```
+ */
+export function useTrackOnMount<
+  Events extends EventMap = EventMap,
+  Name extends keyof Events & string = keyof Events & string,
+>(name: Name, properties?: Events[Name]): void;
+export function useTrackOnMount<
+  Events extends EventMap = EventMap,
+  Name extends keyof Events & string = keyof Events & string,
+>(name: Name, properties: Events[Name] & { $non_interaction?: boolean }): void;
+export function useTrackOnMount(name: string, properties?: Record<string, unknown>): void {
+  const mira = useMira();
+  onMounted(() => mira.track(name, properties));
 }
 
 /**
  * Keeps MIRA FIVE in step with your auth state: identifies when the user id appears or changes,
- * resets when it goes away (sign-out), so a shared device starts fresh.
+ * resets when it goes away (sign-out), so a shared device starts fresh. `options.externalIds`
+ * links the person's ids in other systems (Stripe, RevenueCat).
  *
  * ```ts
- * useIdentify(() => session.value?.user.id, () => ({ plan: session.value?.user.plan }));
+ * useIdentify(
+ *   () => session.value?.user.id,
+ *   () => ({ plan: session.value?.user.plan }),
+ *   () => ({ externalIds: { stripe_customer: session.value?.user.stripeId } }),
+ * );
  * ```
  */
 export function useIdentify(
   userId: MaybeRefOrGetter<string | null | undefined>,
   traits?: MaybeRefOrGetter<Record<string, unknown> | undefined>,
+  options?: MaybeRefOrGetter<IdentifyOptions | undefined>,
 ): void {
   const mira = useMira();
   watch(
     () => toValue(userId) ?? undefined,
     (id, previous) => {
-      if (id) mira.identify(id, toValue(traits));
+      if (id) mira.identify(id, toValue(traits), toValue(options));
       else if (previous) mira.reset();
     },
     { immediate: true },
