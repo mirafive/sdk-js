@@ -106,18 +106,18 @@ await scriptFile("shopify/pixel-snippet.ts", "mira-shopify-pixel.js");
 
 const kb = (size: number) => `${(size / 1024).toFixed(2)} kB`;
 /**
- * The other files' gzip budgets; CI checks `mira.js` (its budget is in ci.yml). The siblings are
- * fetched only on a page that needs them, the recorder only for a recorded session, after the page
- * has loaded.
+ * Gzip budgets. `mira.js` loads on every page; the siblings are fetched only on a page that needs
+ * them, the recorder only for a recorded session, after the page has loaded.
  */
 const BUDGETS: Record<string, number> = {
+  "mira.js": 9_216,
   "mira-consent.js": 3_072,
   "mira-shopify.js": 2_048,
   "mira-shopify-pixel.js": 9_216,
   "mira-recorder.js": 40_960,
   "mira-signals.js": 8_192,
 };
-for (const file of ["mira.js", ...Object.keys(BUDGETS)]) {
+for (const file of Object.keys(BUDGETS)) {
   const bytes = await Bun.file(`${dir}/dist/${file}`).bytes();
   const gzip = Bun.gzipSync(bytes, { level: 9 }).length;
   console.log(`dist/${file}  ${kb(bytes.length)} min  ${kb(gzip)} gzip (${gzip} bytes)`);
