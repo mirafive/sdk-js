@@ -54,7 +54,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@mirafive/protocol": "workspace:^2.7.0"
+    "@mirafive/protocol": "workspace:^2.8.0"
   },
   "devDependencies": {
     "@rrweb/record": "2.2.2",

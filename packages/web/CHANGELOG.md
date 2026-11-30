@@ -11,7 +11,7 @@
 
 ### Changed
 
-- Requires `@mirafive/protocol` 2.7.0.
+- Requires `@mirafive/protocol` 2.8.0.
 - `createMira` outside a browser (server rendering) returns the client that does nothing
   (`createNoopMira`), instead of an instance that failed on its first call.
 - `identify` and `group` refuse an id over 200 characters instead of cutting it: a shorter id is
