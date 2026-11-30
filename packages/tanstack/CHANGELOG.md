@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.2.0 — 2026-11-30
+
+### Added
+
+- `<MiraProvider>` reads `VITE_MIRAFIVE_KEY` (and `VITE_MIRAFIVE_HOST`) when `publicKey` (or
+  `host`) is not passed, like `@mirafive/next` reads `NEXT_PUBLIC_MIRAFIVE_KEY`.
+- `@mirafive/tanstack` exports `eventIdFor` and the `IdentifyOptions` type;
+  `useIdentify(userId, traits, options)` takes `externalIds` (`@mirafive/react` 2.1.0).
+- `@mirafive/tanstack/start` exports `eventIdFor`, `MiraError` and the input types of the server
+  client (`TrackInput`, `IdentifyInput`, `GroupInput`, `RevenueInput`, `TouchpointInput`,
+  `EventMap`).
+
+### Changed
+
+- The middleware no longer flushes on every request, which sent one small batch per request and
+  defeated batching. With `waitUntil` (serverless platforms) a request flushes once it is done,
+  only when its handler used `context.mira`, and hands the delivery to `waitUntil`. Without
+  `waitUntil` (a long-running server) events go in batches by `flushAt` and `flushIntervalMs`. On
+  a serverless platform, pass `waitUntil`: without it, nothing kept the platform running for the
+  delivery before either.
+- Requires `@mirafive/react` 2.1.0: `<MiraProvider>` no longer starts the client while rendering.
+
+### Fixed
+
+- Requests share a server client only when all its settings match (`secretKey`, `host`, `enabled`,
+  `flushAt`, `flushIntervalMs`, `maxRetries`, `timeoutMs`); until now only the key and host
+  counted, so `enabled: false` or other limits on a second middleware were ignored. `onError` and
+  `fetch` are those of the first middleware with these settings.
+
 ## 2.1.1 — 2026-11-23
 
 ### Changed

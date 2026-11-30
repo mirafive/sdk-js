@@ -1,7 +1,7 @@
 {
   "name": "@mirafive/tanstack",
-  "version": "2.1.1",
-  "description": "MIRA FIVE for TanStack Start and Router: a React provider and hooks for the browser, and request middleware that gives server functions a client on context.mira.",
+  "version": "2.2.0",
+  "description": "MIRA FIVE for TanStack Start and Router: a React provider (reads VITE_MIRAFIVE_KEY) and hooks for the browser, and request middleware that gives server functions a client on context.mira.",
   "keywords": [
     "analytics",
     "attribution",
@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@mirafive/node": "workspace:^2.3.2",
-    "@mirafive/react": "workspace:^2.0.3"
+    "@mirafive/react": "workspace:^2.1.0"
   },
   "devDependencies": {
     "@tanstack/react-start": "^1.169.5",

@@ -16,12 +16,28 @@ import type { Mira, MiraOptions } from "@mirafive/node";
  */
 import { createMiddleware } from "@tanstack/react-start";
 
-export type { DeletePersonOptions, Mira, MiraOptions, PersonErasure } from "@mirafive/node";
+import { sharedClient, withClient } from "./request";
+
+export { eventIdFor, MiraError } from "@mirafive/node";
+export type {
+  DeletePersonOptions,
+  EventMap,
+  GroupInput,
+  IdentifyInput,
+  Mira,
+  MiraOptions,
+  PersonErasure,
+  RevenueInput,
+  TouchpointInput,
+  TrackInput,
+} from "@mirafive/node";
 
 export interface MiraMiddlewareOptions extends MiraOptions {
   /**
-   * The platform's `waitUntil` (Cloudflare `ctx.waitUntil`, `@vercel/functions`), so delivery
-   * outlives the response on serverless platforms.
+   * The platform's `waitUntil` (Cloudflare `ctx.waitUntil`, `@vercel/functions`). With it, a
+   * request that used `context.mira` flushes its events once the response is ready, and delivery
+   * outlives the response. Without it (a long-running server) events go in batches, by
+   * `flushAt` and `flushIntervalMs`.
    */
   waitUntil?: (promise: Promise<unknown>) => void;
 }
@@ -31,33 +47,14 @@ export interface MiraContext {
   mira: Mira;
 }
 
-// createStart() runs its factory per request, so one client per key and host for the process.
-const clients = new Map<string, Promise<Mira>>();
-
-function shared(options: MiraOptions): Promise<Mira> {
-  const id = `${options.secretKey ?? ""}\n${options.host ?? ""}`;
-  let client = clients.get(id);
-  if (!client) {
-    // Imported on first use: this file is also bundled for the browser, the server SDK is not.
-    client = import("@mirafive/node").then((server) => new server.Mira(options));
-    clients.set(id, client);
-    client.catch(() => clients.delete(id));
-  }
-  return client;
-}
-
 /**
  * The middleware. The secret key defaults to `MIRAFIVE_SECRET_KEY` and the host to
  * `MIRAFIVE_HOST`; calling it per request costs nothing.
  */
 export function miraMiddleware({ waitUntil, ...options }: MiraMiddlewareOptions = {}) {
-  return createMiddleware().server(async ({ next }) => {
-    const mira = await shared(options);
-    try {
-      return await next({ context: { mira } satisfies MiraContext });
-    } finally {
-      const flushed = mira.flush();
-      waitUntil?.(flushed);
-    }
-  });
+  return createMiddleware().server(async ({ next }) =>
+    withClient(await sharedClient(options), waitUntil, (mira) =>
+      next({ context: { mira } satisfies MiraContext }),
+    ),
+  );
 }

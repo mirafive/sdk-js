@@ -26,15 +26,16 @@ import { MiraProvider } from "@mirafive/tanstack";
 
 function RootComponent() {
   return (
-    <MiraProvider publicKey={import.meta.env.VITE_MIRAFIVE_KEY}>
+    <MiraProvider>
       <Outlet />
     </MiraProvider>
   );
 }
 ```
 
-Route changes are pageviews automatically. `useMira`, `useIdentify` and `useTrackOnMount`
-work as in [`@mirafive/react`](https://github.com/mirafive/sdk-js/tree/main/packages/react#api).
+The provider reads `VITE_MIRAFIVE_KEY` (and `VITE_MIRAFIVE_HOST`, if set); `publicKey` and `host`
+props win over them. Route changes are pageviews automatically. `useMira`, `useIdentify`,
+`useTrackOnMount` and `eventIdFor` work as in [`@mirafive/react`](https://github.com/mirafive/sdk-js/tree/main/packages/react#api).
 
 ## Server (TanStack Start)
 
@@ -61,8 +62,16 @@ export const checkout = createServerFn({ method: "POST" }).handler(async ({ cont
 ```
 
 `miraMiddleware(options?)` takes every `@mirafive/node` option (the secret key defaults to
-`MIRAFIVE_SECRET_KEY`) plus `waitUntil` for serverless platforms (Cloudflare `ctx.waitUntil`,
-`@vercel/functions`), so delivery outlives the response.
+`MIRAFIVE_SECRET_KEY`) plus `waitUntil`. Requests share one client per settings.
+
+- **Serverless** (Cloudflare, Vercel, Netlify): pass the platform's `waitUntil` (Cloudflare
+  `ctx.waitUntil`, `waitUntil` from `@vercel/functions`). A request whose handler used
+  `context.mira` then sends its events once it is done, and the platform keeps running until they
+  are delivered.
+- **Long-running server** (Node, Bun): leave `waitUntil` out. Events go in batches, when 50 are
+  waiting (`flushAt`) or every 2 seconds (`flushIntervalMs`).
+
+`@mirafive/tanstack/start` also exports `eventIdFor` and `MiraError`.
 
 ### Erasing a person (GDPR Art. 17)
 
@@ -103,5 +112,8 @@ Rules for integrating MIRA FIVE correctly. They hold for every MIRA FIVE SDK.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
   own. Do not `await` or `try` them. Call `flush()`/`shutdown()` only at the end of a script or a
   serverless function.
+- **TanStack Start:** `<MiraProvider>` from `@mirafive/tanstack` in the root route (it reads
+  `VITE_MIRAFIVE_KEY`); `miraMiddleware()` from `@mirafive/tanstack/start` in `src/start.ts`, with
+  `waitUntil` on serverless platforms. Server functions use `context.mira`.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to your server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.
