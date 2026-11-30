@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.1
+
+### Fixed
+
+- Session recordings and behavior signals blank IBANs in any case, and keep ids that only look
+  like one: requires `@mirafive/protocol` 2.8.1, whose `redactPii` checks the country, the length
+  and the check digits.
+
 ## 2.6.0
 
 ### Added
