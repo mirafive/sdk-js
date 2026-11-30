@@ -1,16 +1,16 @@
 # Changelog
 
-## 2.3.0
+## 2.4.0
 
 ### Added
 
-- Everything `@mirafive/node` 2.4.0 adds to the event methods: order details on `revenue`
+- Everything `@mirafive/node` 2.5.0 adds to the event methods: order details on `revenue`
   (`tax`, `shipping`, `discount`, `items`), custom external ids on `identify`, and
   `$non_interaction` on typed events.
 
 ### Changed
 
-- Requires `@mirafive/node` 2.4.0 and `@mirafive/protocol` 2.7.0.
+- Requires `@mirafive/node` 2.5.0 and `@mirafive/protocol` 2.8.0.
 
 ### Fixed
 
@@ -19,7 +19,20 @@
   dropped.
 - `deliver()` counts each event once: a warning about a dropped detail (a location, an order
   detail) no longer counts as a failure, an event the ingest rejects or a batch it drops does, and
-  a disabled client reports nothing as `sent`.
+  a disabled client reports nothing as `sent`. A `retract` the ingest rejects or a batch drops
+  counts as failed too.
+
+## 2.3.0
+
+### Added
+
+- `mira.retract(ctx, eventId, reason?)` withdraws an event sent before, as `$retract`, after the
+  mutation commits: a lead your CRM deleted or marked as spam. Also `{ method: "retract", target,
+  reason? }` for `schedule`, and the `RetractReason` type. See `@mirafive/node` 2.4.0.
+
+### Changed
+
+- Needs `@mirafive/node` 2.4.0 or later.
 
 ## 2.2.0 — 2026-11-10
 

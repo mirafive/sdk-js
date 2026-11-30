@@ -36,6 +36,7 @@ import {
   type IdentifyInput,
   type MiraOptions,
   type PersonErasure,
+  type RetractReason,
   type RevenueInput,
   type TouchpointInput,
   type TrackInput,
@@ -49,6 +50,7 @@ export type {
   IdentifyInput,
   MiraOptions,
   PersonErasure,
+  RetractReason,
   RevenueInput,
   TouchpointInput,
   TrackInput,
@@ -65,7 +67,15 @@ export type MiraEvent =
   | ({ method: "identify" } & IdentifyInput & Dedupe)
   | ({ method: "group" } & GroupInput & Dedupe)
   | ({ method: "revenue" } & RevenueInput & Dedupe)
-  | ({ method: "touchpoint" } & TouchpointInput & Dedupe);
+  | ({ method: "touchpoint" } & TouchpointInput & Dedupe)
+  | {
+      method: "retract";
+      /** The `event_id` of the event to withdraw. */
+      target: string;
+      reason?: RetractReason;
+      eventId?: undefined;
+      dedupeKey?: undefined;
+    };
 
 /** The part of a Convex mutation or action context this package uses. */
 export interface SchedulerCtx {
@@ -149,6 +159,11 @@ export class MiraConvex<Events extends EventMap = EventMap> {
     return this.schedule(ctx, [{ method: "touchpoint", ...input }]);
   }
 
+  /** Withdraws an event sent before (a lead your CRM marked as spam), after the mutation commits. */
+  retract(ctx: SchedulerCtx, eventId: string, reason?: RetractReason): Promise<void> {
+    return this.schedule(ctx, [{ method: "retract", target: eventId, reason }]);
+  }
+
   /** Several events in one scheduled delivery. */
   async schedule(ctx: SchedulerCtx, events: MiraEvent[]): Promise<void> {
     if (!events.length) return;
@@ -216,7 +231,14 @@ export class MiraConvex<Events extends EventMap = EventMap> {
     // Every event gets its id here, so each outcome the client reports names its event.
     const ids: string[] = [];
     let unknown = 0;
+    let refusedRetracts = 0;
     for (const item of events) {
+      if (item?.method === "retract") {
+        const before = errors.length;
+        mira.retract(item.target, item.reason);
+        if (errors.length > before) refusedRetracts += 1;
+        continue;
+      }
       const given: unknown = item?.eventId;
       const eventId =
         typeof given === "string"
@@ -249,7 +271,11 @@ export class MiraConvex<Events extends EventMap = EventMap> {
     }
 
     await mira.shutdown();
-    const failed = unknown + ids.filter((id) => failedIds.has(id)).length;
+    const known = new Set(ids);
+    // The client gives a retraction its own id, so a failed id this loop never assigned is one.
+    const failedRetracts = [...failedIds].filter((id) => !known.has(id)).length;
+    const failed =
+      unknown + refusedRetracts + failedRetracts + ids.filter((id) => failedIds.has(id)).length;
     // A disabled client checks its input and sends nothing.
     const sent = this.options.enabled === false ? 0 : Math.max(0, events.length - failed);
     return { sent, failed, errors };
