@@ -58,7 +58,7 @@
       }
     },
     {
-      "files": ["packages/web/src/replay/chunker.ts", "packages/web/src/transport.ts"],
+      "files": ["packages/web/src/replay/chunker.ts"],
       "rules": {
         "eslint/no-unmodified-loop-condition": "off"
       }
@@ -83,10 +83,8 @@
     },
     {
       "files": [
-        "packages/convex/src/index.ts",
         "packages/next/src/server.ts",
         "packages/nuxt/src/index.ts",
-        "packages/web/src/core.ts",
         "packages/web/src/signals/detector.ts",
         "packages/web/src/signals/problems.ts",
         "packages/web/src/signals/vitals.ts"
@@ -96,42 +94,30 @@
       }
     },
     {
-      "files": ["packages/node/src/index.ts", "packages/nuxt/src/index.test.ts"],
+      "files": ["packages/nuxt/src/index.test.ts"],
       "rules": {
         "typescript/no-unnecessary-type-conversion": "off"
       }
     },
     {
       "files": [
-        "packages/convex/src/index.test.ts",
-        "packages/convex/src/index.ts",
         "packages/next/src/server.ts",
-        "packages/node/src/index.test.ts",
-        "packages/node/src/index.ts",
         "packages/nuxt/src/index.test.ts",
         "packages/nuxt/src/index.ts",
         "packages/nuxt/src/runtime/server.ts",
         "packages/tanstack/src/start.test.ts",
         "packages/web/src/consent/borlabs.ts",
         "packages/web/src/consent/ccm19.ts",
-        "packages/web/src/consent/consent-mode.ts",
-        "packages/web/src/consent/consentmanager.ts",
         "packages/web/src/consent/cookiebot.ts",
         "packages/web/src/consent/shopify.ts",
-        "packages/web/src/consent/tcf.ts",
         "packages/web/src/consent/usercentrics.ts",
-        "packages/web/src/core.ts",
         "packages/web/src/mira.test.ts",
-        "packages/web/src/mira.ts",
         "packages/web/src/replay/capture.ts",
-        "packages/web/src/replay/control.ts",
         "packages/web/src/replay/sanitize.test.ts",
         "packages/web/src/replay/sanitize.ts",
-        "packages/web/src/replay/session.ts",
         "packages/web/src/shopify/pixel-snippet.ts",
         "packages/web/src/shopify/pixel.ts",
         "packages/web/src/shopify/storefront.ts",
-        "packages/web/src/signals/control.ts",
         "packages/web/src/signals/detector.ts",
         "packages/web/src/signals/problems.ts",
         "packages/web/src/signals/signals.test.ts",
@@ -153,7 +139,6 @@
         "packages/web/src/core.test.ts",
         "packages/web/src/mira.test.ts",
         "packages/web/src/replay/chunker.test.ts",
-        "packages/web/src/replay/control.test.ts",
         "packages/web/src/replay/gzip.test.ts",
         "packages/web/src/replay/recorder.test.ts",
         "packages/web/src/replay/recorder.ts",
