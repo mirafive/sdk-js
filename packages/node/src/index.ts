@@ -17,6 +17,7 @@ import {
   keyKind,
   LIMITS,
   personErasurePath,
+  retractReasons,
   retryable,
   retryAfterMs,
   revenueKinds,
@@ -31,6 +32,7 @@ import {
   type ExternalIds,
   type OrderItem,
   type PersonErasure,
+  type RetractReason,
   type Revenue,
   type RevenueKind,
   type TouchpointChannel,
@@ -49,6 +51,7 @@ export type {
   OrderItem,
   PersonErasure,
   PersonErasureError,
+  RetractReason,
   RevenueKind,
   TouchpointChannel,
   TouchpointKind,
@@ -710,6 +713,37 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
   }
 
   /**
+   * Withdraws an event sent before, as `$retract`: a lead your CRM deleted or marked as spam. Every
+   * report then reads as if the event was never sent. Pass the `eventId` the event was sent with.
+   */
+  retract(eventId: string, reason?: RetractReason): void {
+    this.safely(undefined, () => {
+      if (!isUuid(eventId)) {
+        throw new MiraError(
+          "invalid_input",
+          "retract: eventId must be the UUID of the event to withdraw",
+        );
+      }
+      if (reason !== undefined && !oneOf(retractReasons, reason)) {
+        throw new MiraError(
+          "invalid_input",
+          `retract: reason must be one of ${retractReasons.join(", ")}`,
+        );
+      }
+      // A withdrawal names an event, not a person: a scope's user, consent and context stay off.
+      this.push(
+        {
+          type: "track",
+          event: "$retract",
+          properties: { event_id: eventId.toLowerCase(), ...(reason ? { reason } : {}) },
+        },
+        {},
+        {},
+      );
+    });
+  }
+
+  /**
    * Whether the key and host work, without sending an event: for setup scripts, deploy checks and
    * health endpoints. Resolves with the key's kind; rejects with a `MiraError` (`config`) that
    * says what to fix.
@@ -970,7 +1004,11 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
     return context;
   }
 
-  private push(base: Pick<QueuedEvent, "type" | "event"> & Partial<QueuedEvent>, input: Common) {
+  private push(
+    base: Pick<QueuedEvent, "type" | "event"> & Partial<QueuedEvent>,
+    input: Common,
+    scope: Scope = this.scope,
+  ) {
     const state = this.state;
     if (state.closed) throw new MiraError("shut_down", `${base.event}: the client was shut down`);
     if (input.eventId !== undefined && !isUuid(input.eventId)) {
@@ -979,7 +1017,6 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         `${base.event}: eventId must be a UUID (see eventIdFor)`,
       );
     }
-    const scope = this.scope;
     const userId = id(base.event, "userId", input.userId ?? scope.userId);
     const anonymousId = id(base.event, "anonymousId", input.anonymousId ?? scope.anonymousId);
     const given =

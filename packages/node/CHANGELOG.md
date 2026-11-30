@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.0
+## 2.5.0
 
 ### Added
 
@@ -11,7 +11,8 @@
 - Custom external ids on `identify()`: `custom:` and a lowercase slug (`custom:hubspot`), at most
   10 per event. External ids that are dropped are reported.
 - `mira.with({ userId, anonymousId, consent, context })`: a client that fills in these values
-  for every event, sharing the queue and the delivery.
+  for every event, sharing the queue and the delivery. `retract()` takes none of them: a
+  withdrawal names an event, not a person.
 - `flushDeadlineMs` (default 30 s): what one flush may spend on a failing batch. A batch given up
   leaves the network alone for 30 s; the other events wait in the queue meanwhile, and
   `shutdown()` reports those still waiting as `dropped`.
@@ -24,7 +25,7 @@
 
 ### Changed
 
-- Requires `@mirafive/protocol` 2.7.0.
+- Requires `@mirafive/protocol` 2.8.0.
 - `userId`, `anonymousId`, `groupId`, `entryId`, `refundOf`, `product` and `subscription.id` over
   200 characters refuse the event instead of being cut: the ingest refuses them too, and a cut id
   is someone else's. Event names with control characters, amounts over 10^15, an unknown
@@ -45,6 +46,20 @@
   `channel` is reported.
 - During an outage, batches no longer retry one after another for minutes each: the first batch
   given up opens a 30 s pause.
+
+## 2.4.0
+
+### Added
+
+- `retract(eventId, reason?)` withdraws an event sent before, as `$retract`: a lead your CRM
+  deleted or marked as spam. Every report then reads as if the event was never sent. `reason` is a
+  `RetractReason` (`duplicate`, `spam`, `test`, `other`), exported as a type. A malformed id or an
+  unknown reason is reported to `onError` (`invalid_input`) and nothing is sent. Only a secret key
+  may send it, which is the only key this SDK takes.
+
+### Changed
+
+- Needs `@mirafive/protocol` 2.7.0 or later.
 
 ## 2.3.2 — 2026-11-10
 

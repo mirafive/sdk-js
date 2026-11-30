@@ -231,6 +231,51 @@ describe("Mira (server)", () => {
     expect(validateEvent(code)).toEqual([]);
   });
 
+  test("retract sends $retract with the withdrawn id and an optional reason, in the wire schema", async () => {
+    const fake = fakeFetch();
+    const errors: MiraError[] = [];
+    const mira = new Mira({
+      ...options,
+      fetch: fake.fetch,
+      onError: (error) => errors.push(error),
+    });
+    const withdrawn = await eventIdFor("lead:81");
+    mira.retract(withdrawn);
+    mira.retract(withdrawn.toUpperCase(), "spam");
+    // A withdrawal names an event, not a person: the scope's values stay off it.
+    mira
+      .with({ userId: "u1", consent: { analytics: true }, context: { ip: "203.0.113.9" } })
+      .retract(withdrawn, "duplicate");
+    // Refused before sending: not a UUID, an unknown reason.
+    mira.retract("case-81");
+    // @ts-expect-error: an unknown reason, as plain JavaScript may send it
+    mira.retract(withdrawn, "merged");
+    await mira.shutdown();
+    expect(errors.map((error) => error.message)).toEqual([
+      "MIRA FIVE: retract: eventId must be the UUID of the event to withdraw",
+      "MIRA FIVE: retract: reason must be one of duplicate, spam, test, other",
+    ]);
+    expect(errors.every((error) => error.code === "invalid_input" && !error.eventIds.length)).toBe(
+      true,
+    );
+    const [plain, spam, scoped, ...rest] = fake.events();
+    expect(rest).toEqual([]);
+    expect(plain).toMatchObject({
+      type: "track",
+      event: "$retract",
+      properties: { event_id: withdrawn },
+      consent: "not_applicable",
+    });
+    expect(plain?.properties).toEqual({ event_id: withdrawn });
+    expect(plain?.event_id).not.toBe(withdrawn);
+    expect(spam?.properties).toEqual({ event_id: withdrawn, reason: "spam" });
+    expect(scoped?.properties).toEqual({ event_id: withdrawn, reason: "duplicate" });
+    expect(scoped?.user_id).toBeUndefined();
+    expect(scoped?.consent).toBe("not_applicable");
+    expect(scoped?.context).toEqual(plain?.context);
+    for (const event of [plain, spam, scoped]) expect(validateEvent(event)).toEqual([]);
+  });
+
   test("revenue sends subscription payments and refunds in the wire format, without the deprecated fee", async () => {
     const fake = fakeFetch();
     const mira = new Mira({ ...options, fetch: fake.fetch });

@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/node",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "MIRA FIVE server SDK for Node, Bun, Deno and edge runtimes: server events, revenue and touchpoints, with batching, retries and exactly-once event ids. No dependencies beyond @mirafive/protocol.",
   "keywords": [
     "analytics",
@@ -48,7 +48,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@mirafive/protocol": "workspace:^2.7.0"
+    "@mirafive/protocol": "workspace:^2.8.0"
   },
   "engines": {
     "node": ">=20"
