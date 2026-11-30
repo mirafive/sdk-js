@@ -12,6 +12,7 @@ import {
   customIdType,
   externalIdTypes,
   LIMITS,
+  retractReasons,
   revenueKinds,
   touchpointChannels,
   touchpointKinds,
@@ -207,7 +208,7 @@ const properties: Check = (value, path, issues) => {
  * The rules, built on first use: nothing runs when the module loads, so bundlers drop the
  * validator from apps that never call it (the browser SDK's script tag, for one).
  */
-let built: { event: Check; touchpoint: Check } | undefined;
+let built: { event: Check; touchpoint: Check; retract: Check } | undefined;
 function rules() {
   if (built) return built;
   const short = string({ max: LIMITS.stringLength });
@@ -367,9 +368,22 @@ function rules() {
     ["kind"],
   );
 
+  const eventId = string({ max: 36, pattern: UUID, hint: "expected a UUID" });
+  const retractFields = { event_id: eventId, reason: oneOf(retractReasons) };
+  // The ingest's parser drops an own `__proto__` key before it checks for unknown ones.
+  const unknownRetractKey = (key: string) =>
+    key !== "__proto__" && !Object.hasOwn(retractFields, key);
+  const retractKnown = object(retractFields, ["event_id"]);
+  const retract: Check = (value, path, issues) => {
+    retractKnown(value, path, issues);
+    if (isObject(value) && Object.keys(value).some(unknownRetractKey)) {
+      issues.push({ path, message: "only event_id and reason" });
+    }
+  };
+
   const event = object(
     {
-      event_id: string({ max: 36, pattern: UUID, hint: "expected a UUID" }),
+      event_id: eventId,
       type: oneOf(["track", "page", "screen", "identify", "group"]),
       event: string({
         min: 1,
@@ -392,15 +406,21 @@ function rules() {
     ["event_id", "type", "event"],
   );
 
-  built = { event, touchpoint };
+  built = { event, touchpoint, retract };
   return built;
 }
 
 /** Every problem the ingest would reject this event for; an empty list means it is accepted. */
 export function validateEvent(value: unknown, path = ""): Issue[] {
   const issues: Issue[] = [];
-  const { event, touchpoint } = rules();
+  const { event, touchpoint, retract } = rules();
   event(value, path, issues);
+  if (isObject(value) && value.event === "$retract") {
+    if (value.type !== "track") {
+      issues.push({ path: join(path, "type"), message: "$retract is a track event" });
+    }
+    retract(isObject(value.properties) ? value.properties : {}, join(path, "properties"), issues);
+  }
   if (isObject(value) && value.event === "$touchpoint") {
     if (value.type !== "track") {
       issues.push({ path: join(path, "type"), message: "$touchpoint is a track event" });

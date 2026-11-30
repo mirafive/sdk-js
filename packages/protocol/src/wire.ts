@@ -44,8 +44,16 @@ export const reservedEvents = [
   "$outbound_click",
   "$file_download",
   "$form_submit",
+  "$retract",
 ] as const;
 export type ReservedEvent = (typeof reservedEvents)[number];
+
+/**
+ * Why an event is withdrawn with `$retract`: a track event whose properties are
+ * `{ event_id, reason? }`. Only a secret key may send it.
+ */
+export const retractReasons = ["duplicate", "spam", "test", "other"] as const;
+export type RetractReason = (typeof retractReasons)[number];
 
 /** One purpose's state. `unknown`: the banner is still open, so the event is collected at tier 0. */
 export const consentStates = ["granted", "denied", "unknown"] as const;

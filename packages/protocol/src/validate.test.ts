@@ -17,6 +17,8 @@ describe("fixtures", () => {
   });
 });
 
+const paths = (event: unknown) => validateEvent(event).map((issue) => issue.path);
+
 describe("validateEvent", () => {
   test("names where the problem is", () => {
     expect(
@@ -92,6 +94,38 @@ describe("validateEvent", () => {
         properties: { kind: "survey", source: "  " },
       }),
     ).toEqual([{ path: "properties.source", message: "a touchpoint needs a channel or a source" }]);
+  });
+
+  describe("$retract", () => {
+    const retract = {
+      event_id: "0192d4a8-7b1c-7e8a-9c1d-2b3e4f5a6b7c",
+      type: "track",
+      event: "$retract",
+    };
+    const withdrawn = "01a1c5c5-0265-7282-b7ba-5061593b6ceb";
+
+    test("names the withdrawn event and may give a reason", () => {
+      expect(validateEvent({ ...retract, properties: { event_id: withdrawn } })).toEqual([]);
+      expect(
+        validateEvent({ ...retract, properties: { event_id: withdrawn, reason: "spam" } }),
+      ).toEqual([]);
+    });
+
+    test("refuses a missing or malformed id, an unknown reason or key, and a non-track type", () => {
+      expect(paths({ ...retract })).toEqual(["properties.event_id"]);
+      expect(paths({ ...retract, properties: { event_id: "case-81" } })).toEqual([
+        "properties.event_id",
+      ]);
+      expect(paths({ ...retract, properties: { event_id: withdrawn, reason: "merged" } })).toEqual([
+        "properties.reason",
+      ]);
+      expect(paths({ ...retract, properties: { event_id: withdrawn, note: "x" } })).toEqual([
+        "properties",
+      ]);
+      expect(paths({ ...retract, type: "identify", properties: { event_id: withdrawn } })).toEqual([
+        "type",
+      ]);
+    });
   });
 });
 

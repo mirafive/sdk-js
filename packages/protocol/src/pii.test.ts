@@ -79,7 +79,7 @@ describe("card numbers", () => {
   });
 
   test("a timestamp is kept", () => {
-    for (const time of [
+    for (const stamp of [
       // Milliseconds, microseconds and nanoseconds; the first passes the Luhn check.
       "1764240000000",
       "1764240000000000",
@@ -88,8 +88,8 @@ describe("card numbers", () => {
       "20261127123456789",
       "2026 1127 1234 5678",
     ]) {
-      expect(redactPii(time).counts.card).toBe(0);
-      expect(blanked(time)).toBe(time);
+      expect(redactPii(stamp).counts.card).toBe(0);
+      expect(blanked(stamp)).toBe(stamp);
     }
   });
 

@@ -52,7 +52,7 @@
       }
     },
     {
-      "files": ["packages/protocol/src/pii.test.ts", "packages/web/src/replay/chunker.ts"],
+      "files": ["packages/web/src/replay/chunker.ts"],
       "rules": {
         "eslint/no-shadow": "off"
       }

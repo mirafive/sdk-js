@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.0
+## 2.8.0
 
 ### Added
 
@@ -34,7 +34,19 @@
 - `cleanProperties` no longer splits a character in two when it cuts a string or a key.
 - `batch.schema.json` describes the order details and custom external ids.
 
-## 2.6.0 — unreleased
+## 2.7.0
+
+### Added
+
+- `$retract`, a reserved `track` event that withdraws an event the project sent before: its
+  properties are `{ event_id, reason? }` and nothing else. Only a secret key may send it, so the
+  ingest refuses it from a public key. `reservedEvents` ends with `"$retract"`.
+- `retractReasons` (`duplicate`, `spam`, `test`, `other`) and the type `RetractReason`.
+- `validateEvent` and `validateBatch` check a `$retract` as the ingest does: `type` must be
+  `track`, `properties.event_id` a UUID, `properties.reason` one of `retractReasons`, and any
+  other property is refused. Fixtures for a valid and two invalid batches.
+
+## 2.6.0 — 2026-11-28
 
 ### Added
 
