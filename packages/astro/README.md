@@ -3,7 +3,7 @@
 MIRA FIVE for Astro: one integration line puts consent-aware analytics on every page. Astro
 bundles the SDK with your own code (no third-party script tag), view transitions count as
 pageviews, and your scripts share the same client. Built on
-[`@mirafive/web`](https://github.com/mirafive/sdk-web); no other dependencies.
+[`@mirafive/web`](https://github.com/mirafive/sdk-js/tree/main/packages/web); no other dependencies.
 
 ## Install
 
@@ -49,8 +49,8 @@ PUBLIC_MIRAFIVE_KEY=mira_pk_…
 </script>
 ```
 
-`mira` is the page's one client, with the full [`@mirafive/web` API](https://github.com/mirafive/sdk-web#api).
-Server endpoints send revenue with [`@mirafive/node`](https://github.com/mirafive/sdk-node).
+`mira` is the page's one client, with the full [`@mirafive/web` API](https://github.com/mirafive/sdk-js/tree/main/packages/web#api).
+Server endpoints send revenue with [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node).
 
 ## For AI coding assistants
 

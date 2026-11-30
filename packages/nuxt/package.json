@@ -13,15 +13,16 @@
     "nuxt-module",
     "vue"
   ],
-  "homepage": "https://github.com/mirafive/sdk-nuxt#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/nuxt#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/sdk-nuxt/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/sdk-nuxt.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/nuxt"
   },
   "files": [
     "dist"

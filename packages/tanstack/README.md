@@ -3,8 +3,8 @@
 MIRA FIVE for TanStack Start and TanStack Router: consent-aware analytics in the browser, and
 request middleware that gives server functions and routes a server client on `context.mira`,
 flushed once the response is ready. Built on
-[`@mirafive/web`](https://github.com/mirafive/sdk-web) and
-[`@mirafive/node`](https://github.com/mirafive/sdk-node); no other dependencies.
+[`@mirafive/web`](https://github.com/mirafive/sdk-js/tree/main/packages/web) and
+[`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node); no other dependencies.
 
 ## Install
 
@@ -34,7 +34,7 @@ function RootComponent() {
 ```
 
 Route changes are pageviews automatically. `useMira`, `useIdentify` and `useTrackOnMount`
-work as in [`@mirafive/react`](https://github.com/mirafive/sdk-react#api).
+work as in [`@mirafive/react`](https://github.com/mirafive/sdk-js/tree/main/packages/react#api).
 
 ## Server (TanStack Start)
 
@@ -80,7 +80,7 @@ event methods it runs now, resolves with the proof (`request_id`, rows `deleted`
 throws a `MiraError`: `error.retryable` is true for a busy or unreachable ingest, false for a wrong
 key or a bad id. The erasure is idempotent: an unknown or already erased person resolves with zero
 rows, so a retry is always safe. Events that name the person afterwards are refused for 30 days:
-stop sending them. Details: [`deletePerson` in `@mirafive/node`](https://github.com/mirafive/sdk-node#erasing-a-person-gdpr-art-17).
+stop sending them. Details: [`deletePerson` in `@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#erasing-a-person-gdpr-art-17).
 
 ## For AI coding assistants
 

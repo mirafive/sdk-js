@@ -13,15 +13,16 @@
     "revenue",
     "server"
   ],
-  "homepage": "https://github.com/mirafive/sdk-node#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/node#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/sdk-node/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/sdk-node.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/node"
   },
   "files": [
     "dist"

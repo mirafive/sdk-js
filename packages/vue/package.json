@@ -12,15 +12,16 @@
     "vue",
     "vue3"
   ],
-  "homepage": "https://github.com/mirafive/sdk-vue#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/vue#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/sdk-vue/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/sdk-vue.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/vue"
   },
   "files": [
     "dist"

@@ -31,6 +31,18 @@ describe.each(workspace.map((entry) => [entry.folder, entry] as const))(
       }
     });
 
+    test("points npm at its folder in this repository", async () => {
+      const json: unknown = await Bun.file(`${entry.dir}/package.json`).json();
+      expect(json).toMatchObject({
+        repository: {
+          url: "git+https://github.com/mirafive/sdk-js.git",
+          directory: `packages/${entry.folder}`,
+        },
+        bugs: { url: "https://github.com/mirafive/sdk-js/issues" },
+        homepage: `https://github.com/mirafive/sdk-js/tree/main/packages/${entry.folder}#readme`,
+      });
+    });
+
     test("ships the repository's LICENSE", async () => {
       expect(await Bun.file(`${entry.dir}/LICENSE`).text()).toBe(
         await Bun.file(`${root}/LICENSE`).text(),

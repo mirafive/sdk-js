@@ -8,10 +8,10 @@ Use it for what only your server knows: revenue (the server is the only place mo
 from), a paid invoice, a plan change, a survey answer from your CRM, and backfills. Batching,
 retries and exactly-once event ids are built in. **The secret key stays on the server.**
 
-Using a framework? [`@mirafive/next`](https://github.com/mirafive/sdk-next) (`after()`),
-[`@mirafive/tanstack`](https://github.com/mirafive/sdk-tanstack) (middleware),
-[`@mirafive/nuxt`](https://github.com/mirafive/sdk-nuxt) (`useServerMira`) and
-[`@mirafive/convex`](https://github.com/mirafive/sdk-convex) (mutations) wrap this package.
+Using a framework? [`@mirafive/next`](https://github.com/mirafive/sdk-js/tree/main/packages/next) (`after()`),
+[`@mirafive/tanstack`](https://github.com/mirafive/sdk-js/tree/main/packages/tanstack) (middleware),
+[`@mirafive/nuxt`](https://github.com/mirafive/sdk-js/tree/main/packages/nuxt) (`useServerMira`) and
+[`@mirafive/convex`](https://github.com/mirafive/sdk-js/tree/main/packages/convex) (mutations) wrap this package.
 
 ## Install
 

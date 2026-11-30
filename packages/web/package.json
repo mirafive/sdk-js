@@ -13,15 +13,16 @@
     "mirafive",
     "tcf"
   ],
-  "homepage": "https://github.com/mirafive/sdk-web#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/web#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/sdk-web/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/sdk-web.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/web"
   },
   "files": [
     "dist"

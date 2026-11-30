@@ -9,13 +9,13 @@ those pages: the consent banners' code once a banner is detected, Shopify mode o
 the session recorder for a recorded visit, the behavior signals detector for a project that
 detects them ([Script files](#script-files)).
 
-Using a framework? [`@mirafive/react`](https://github.com/mirafive/sdk-react),
-[`@mirafive/next`](https://github.com/mirafive/sdk-next),
-[`@mirafive/tanstack`](https://github.com/mirafive/sdk-tanstack),
-[`@mirafive/vue`](https://github.com/mirafive/sdk-vue),
-[`@mirafive/nuxt`](https://github.com/mirafive/sdk-nuxt) and
-[`@mirafive/astro`](https://github.com/mirafive/sdk-astro) wrap this package. Server events and
-revenue come from [`@mirafive/node`](https://github.com/mirafive/sdk-node) or
+Using a framework? [`@mirafive/react`](https://github.com/mirafive/sdk-js/tree/main/packages/react),
+[`@mirafive/next`](https://github.com/mirafive/sdk-js/tree/main/packages/next),
+[`@mirafive/tanstack`](https://github.com/mirafive/sdk-js/tree/main/packages/tanstack),
+[`@mirafive/vue`](https://github.com/mirafive/sdk-js/tree/main/packages/vue),
+[`@mirafive/nuxt`](https://github.com/mirafive/sdk-js/tree/main/packages/nuxt) and
+[`@mirafive/astro`](https://github.com/mirafive/sdk-js/tree/main/packages/astro) wrap this package. Server events and
+revenue come from [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node) or
 [PHP](https://github.com/mirafive/sdk-php).
 
 ## Install

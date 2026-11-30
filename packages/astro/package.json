@@ -12,15 +12,16 @@
     "mirafive",
     "withastro"
   ],
-  "homepage": "https://github.com/mirafive/sdk-astro#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/astro#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/sdk-astro/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/sdk-astro.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/astro"
   },
   "files": [
     "dist"

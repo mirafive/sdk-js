@@ -2,10 +2,10 @@
 
 MIRA FIVE for Vue 3: consent-aware analytics and revenue attribution as a plugin, with
 `useMira()`, `useIdentify()` and `$mira` in templates. Built on
-[`@mirafive/web`](https://github.com/mirafive/sdk-web), which follows your consent banner and
+[`@mirafive/web`](https://github.com/mirafive/sdk-js/tree/main/packages/web), which follows your consent banner and
 captures pageviews (also on client-side navigation) on its own. Safe for server rendering; no
 dependencies besides MIRA FIVE's own. On Nuxt, use
-[`@mirafive/nuxt`](https://github.com/mirafive/sdk-nuxt).
+[`@mirafive/nuxt`](https://github.com/mirafive/sdk-js/tree/main/packages/nuxt).
 
 ## Install
 

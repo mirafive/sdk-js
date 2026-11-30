@@ -48,7 +48,7 @@ useIdentify(
 ```
 
 Route changes are pageviews automatically. `useMira` and `useIdentify` are those of
-[`@mirafive/vue`](https://github.com/mirafive/sdk-vue#api).
+[`@mirafive/vue`](https://github.com/mirafive/sdk-js/tree/main/packages/vue#api).
 
 ## Server
 
@@ -67,7 +67,7 @@ export default defineEventHandler(async (event) => {
 });
 ```
 
-`useServerMira(event)` returns the process-wide [`@mirafive/node`](https://github.com/mirafive/sdk-node#readme)
+`useServerMira(event)` returns the process-wide [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#readme)
 client; a Nitro plugin flushes it with `event.waitUntil` once the response is out.
 
 ### Erasing a person (GDPR Art. 17)
@@ -87,7 +87,7 @@ event methods it runs now, resolves with the proof (`request_id`, rows `deleted`
 throws a `MiraError`: `error.retryable` is true for a busy or unreachable ingest, false for a wrong
 key or a bad id. The erasure is idempotent: an unknown or already erased person resolves with zero
 rows, so a retry is always safe. Events that name the person afterwards are refused for 30 days:
-stop sending them. Details: [`deletePerson` in `@mirafive/node`](https://github.com/mirafive/sdk-node#erasing-a-person-gdpr-art-17).
+stop sending them. Details: [`deletePerson` in `@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#erasing-a-person-gdpr-art-17).
 
 The module refuses a secret key in `mirafive.key`: that value ships to every browser.
 

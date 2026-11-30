@@ -7,8 +7,8 @@ dependencies; runs in browsers, Node, Bun, Deno, workers and Convex.
 The MIRA FIVE ingest checks its own schema against this package on every build, so what
 `validateBatch` accepts is what the ingest accepts.
 
-You rarely install it yourself: [`@mirafive/web`](https://github.com/mirafive/sdk-web) and
-[`@mirafive/node`](https://github.com/mirafive/sdk-node) depend on it. Use it to build your own
+You rarely install it yourself: [`@mirafive/web`](https://github.com/mirafive/sdk-js/tree/main/packages/web) and
+[`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node) depend on it. Use it to build your own
 integration, to validate batches, or to port MIRA FIVE to another language.
 
 ## Contents

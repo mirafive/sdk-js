@@ -12,15 +12,16 @@
     "nextjs",
     "react"
   ],
-  "homepage": "https://github.com/mirafive/sdk-next#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/next#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/sdk-next/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/sdk-next.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/next"
   },
   "files": [
     "dist"

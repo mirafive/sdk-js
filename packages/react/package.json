@@ -11,15 +11,16 @@
     "mirafive",
     "react"
   ],
-  "homepage": "https://github.com/mirafive/sdk-react#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/react#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/sdk-react/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/sdk-react.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/react"
   },
   "files": [
     "dist"

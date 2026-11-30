@@ -10,15 +10,16 @@
     "protocol",
     "schema"
   ],
-  "homepage": "https://github.com/mirafive/protocol#readme",
+  "homepage": "https://github.com/mirafive/sdk-js/tree/main/packages/protocol#readme",
   "bugs": {
-    "url": "https://github.com/mirafive/protocol/issues"
+    "url": "https://github.com/mirafive/sdk-js/issues"
   },
   "license": "MIT",
   "author": "Cloo GmbH <hallo@mirafive.io> (https://mirafive.io)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mirafive/protocol.git"
+    "url": "git+https://github.com/mirafive/sdk-js.git",
+    "directory": "packages/protocol"
   },
   "bin": {
     "mirafive-validate": "./dist/cli.js"

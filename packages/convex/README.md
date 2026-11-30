@@ -3,7 +3,7 @@
 MIRA FIVE for [Convex](https://convex.dev): track events and revenue from mutations. A mutation
 cannot use the network, so the event is scheduled in the same transaction and an internal action
 delivers it right after the commit. A mutation that rolls back sends nothing, so an order that
-never happened is never counted. Built on [`@mirafive/node`](https://github.com/mirafive/sdk-node);
+never happened is never counted. Built on [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node);
 no dependency on `convex`, and it runs in Convex's default runtime (no `"use node"`).
 
 ## Install
@@ -68,7 +68,7 @@ export const pay = mutation({
 | `mira.schedule(ctx, events)`                                                  | Several at once (`{ method: "track", … }`)                                            |
 | `mira.deliver(events)`                                                        | Sends now; for the internal action. Returns `{ sent, failed, errors }`, never throws. |
 
-Every method takes the same fields as [`@mirafive/node`](https://github.com/mirafive/sdk-node#readme)
+Every method takes the same fields as [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#readme)
 plus `dedupeKey`. `Date` values are converted for the scheduler. Scheduling never fails your
 mutation: a problem goes to `onError` (`new MiraConvex(ref, { onError })`).
 

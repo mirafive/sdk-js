@@ -1,12 +1,12 @@
 # @mirafive/react
 
 MIRA FIVE for React: consent-aware analytics and revenue attribution with one provider and three
-hooks. Built on [`@mirafive/web`](https://github.com/mirafive/sdk-web), which follows your
+hooks. Built on [`@mirafive/web`](https://github.com/mirafive/sdk-js/tree/main/packages/web), which follows your
 consent banner and captures pageviews (also on client-side navigation) on its own. Safe for
 server rendering and StrictMode; no dependencies besides MIRA FIVE's own.
 
-On Next.js use [`@mirafive/next`](https://github.com/mirafive/sdk-next), on TanStack Start
-[`@mirafive/tanstack`](https://github.com/mirafive/sdk-tanstack): same API, plus server helpers.
+On Next.js use [`@mirafive/next`](https://github.com/mirafive/sdk-js/tree/main/packages/next), on TanStack Start
+[`@mirafive/tanstack`](https://github.com/mirafive/sdk-js/tree/main/packages/tanstack): same API, plus server helpers.
 
 ## Install
 
@@ -57,7 +57,7 @@ function Session({ user }: { user?: { id: string; plan: string } }) {
 
 Typed events: `useMira<{ signup_started: { plan: "free" | "pro" } }>()` checks names and
 properties. Everything about consent, automatic events and delivery is in the
-[`@mirafive/web` README](https://github.com/mirafive/sdk-web#readme).
+[`@mirafive/web` README](https://github.com/mirafive/sdk-js/tree/main/packages/web#readme).
 
 ## For AI coding assistants
 
