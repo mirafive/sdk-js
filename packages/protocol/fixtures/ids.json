@@ -1,0 +1,83 @@
+{
+  "description": "Ids as every SDK sends them. maxLength counts UTF-16 code units, which is never less than the ingest's count (code points), so an id an SDK accepts is always accepted by the ingest. An id (user, anonymous and group ids, entry ids, refundOf, product, subscription id) is sent exactly as given: never trimmed, and one longer than maxLength refuses the event instead of being cut, since a cut id is someone else's. deletePerson takes the same rule, refuses an empty id and the path segments . and .., and puts the id into the path as one encoded segment (`!'()*` may be left as they are or percent-encoded: both name the same person).",
+  "maxLength": 200,
+  "ids": [
+    {
+      "name": "200 characters",
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "accepted": true
+    },
+    {
+      "name": "201 characters",
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "accepted": false
+    },
+    {
+      "name": "100 emoji are 200 code units",
+      "value": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂",
+      "accepted": true
+    },
+    {
+      "name": "100 emoji and one more character",
+      "value": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂a",
+      "accepted": false
+    },
+    {
+      "name": "spaces are kept",
+      "value": " user 42 ",
+      "accepted": true
+    }
+  ],
+  "deletePerson": [
+    {
+      "name": "an id",
+      "userId": "user_42",
+      "accepted": true,
+      "path": "/v1/persons/user_42"
+    },
+    {
+      "name": "one encoded segment, spaces kept",
+      "userId": "a/b@c.de ",
+      "accepted": true,
+      "path": "/v1/persons/a%2Fb%40c.de%20"
+    },
+    {
+      "name": "UTF-8",
+      "userId": "ü🙂",
+      "accepted": true,
+      "path": "/v1/persons/%C3%BC%F0%9F%99%82"
+    },
+    {
+      "name": "three dots are a name",
+      "userId": "...",
+      "accepted": true,
+      "path": "/v1/persons/..."
+    },
+    {
+      "name": "200 characters",
+      "userId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "accepted": true,
+      "path": "/v1/persons/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "name": "empty",
+      "userId": "",
+      "accepted": false
+    },
+    {
+      "name": "a dot",
+      "userId": ".",
+      "accepted": false
+    },
+    {
+      "name": "two dots",
+      "userId": "..",
+      "accepted": false
+    },
+    {
+      "name": "201 characters",
+      "userId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "accepted": false
+    }
+  ]
+}

@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.7.0
+
+### Added
+
+- Order details on `revenue`, as the MIRA FIVE ingest has read them since its order details
+  shipped: `tax`, `shipping` and `discount` (integer minor units, 0 to 10^15) and `items`, at most
+  100 lines of `{ product, variant?, quantity?, price }` (`OrderItem`). `product` and `variant`
+  are trimmed and have 1 to 2048 characters, `quantity` is 1 to 1,000,000 (the ingest counts 1
+  when it is missing), `price` is the price of one in minor units. `validateEvent` checks them,
+  and `cleanOrder(input)` returns them ready for the wire, or the first problem: the ingest
+  refuses the whole event for a broken detail, so an SDK sends the money without the order.
+- Custom external ids: `external_ids` takes `custom:` and a lowercase slug of up to 40 characters
+  (`custom:hubspot`, `CustomIdType`, `customIdType`), at most 10 per event, each a string with
+  more than whitespace of at most 200 UTF-16 code units, sent as given. `validateEvent` and
+  `cleanExternalIds` take them; the SDKs send them with `identify`.
+- `cleanProperties(input, maxKeys)`: fewer than 64 keys when the caller adds properties of its
+  own, so a touchpoint's fields always fit.
+- `cutText(text, max)`: at most `max` UTF-16 code units without splitting a character.
+- `LIMITS.orderItems`, `LIMITS.customIds` and `LIMITS.maxMinor`.
+- Conformance fixtures for SDKs in every language: `fixtures/properties.json`
+  (`cleanProperties`), `fixtures/external-ids.json` (`cleanExternalIds`), `fixtures/order.json`
+  (`cleanOrder`) and `fixtures/ids.json` (id lengths and `deletePerson`), and batches for every
+  new rule in `fixtures/batches/{valid,invalid}`.
+
+### Changed
+
+- `revenue.tax` is no longer deprecated: it is the tax (VAT) included in `amount`, which stays
+  what the customer paid. `fee` stays deprecated and unchecked.
+- `validateEvent` counts string lengths in code points, as the ingest does: an emoji is one
+  character. The SDK helpers still cut in UTF-16 code units, which is never less, so what they
+  send is always accepted.
+- `cleanProperties` no longer splits a character in two when it cuts a string or a key.
+- `batch.schema.json` describes the order details and custom external ids.
+
 ## 2.6.0 — unreleased
 
 ### Added

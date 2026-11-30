@@ -1,0 +1,24 @@
+{
+  "events": [
+    {
+      "event_id": "0192d4a8-7b1c-7e8a-9c1d-000000000103",
+      "type": "identify",
+      "event": "$identify",
+      "user_id": "user_42",
+      "external_ids": {
+        "stripe_customer": "cus_1",
+        "custom:hubspot": "12345",
+        "custom:own_crm": " contact 7 ",
+        "custom:a": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "custom:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "forty",
+        "custom:0": "digit first",
+        "custom:x-y_z": "dash and underscore",
+        "custom:emoji": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂",
+        "custom:c8": "8",
+        "custom:c9": "9",
+        "custom:c10": "10"
+      },
+      "consent": "not_applicable"
+    }
+  ]
+}

@@ -1,0 +1,423 @@
+{
+  "events": [
+    {
+      "event_id": "0192d4a8-7b1c-7e8a-9c1d-000000000102",
+      "type": "track",
+      "event": "$revenue",
+      "user_id": "user_42",
+      "revenue": {
+        "amount": 4900,
+        "currency": "EUR",
+        "tax": 0,
+        "shipping": 1000000000000000,
+        "discount": 0,
+        "items": [
+          {
+            "product": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "variant": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "quantity": 1000000,
+            "price": 1000000000000000
+          },
+          {
+            "product": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  ",
+            "quantity": 1,
+            "price": 0
+          },
+          {
+            "product": "SKU-0",
+            "price": 100
+          },
+          {
+            "product": "SKU-1",
+            "price": 100
+          },
+          {
+            "product": "SKU-2",
+            "price": 100
+          },
+          {
+            "product": "SKU-3",
+            "price": 100
+          },
+          {
+            "product": "SKU-4",
+            "price": 100
+          },
+          {
+            "product": "SKU-5",
+            "price": 100
+          },
+          {
+            "product": "SKU-6",
+            "price": 100
+          },
+          {
+            "product": "SKU-7",
+            "price": 100
+          },
+          {
+            "product": "SKU-8",
+            "price": 100
+          },
+          {
+            "product": "SKU-9",
+            "price": 100
+          },
+          {
+            "product": "SKU-10",
+            "price": 100
+          },
+          {
+            "product": "SKU-11",
+            "price": 100
+          },
+          {
+            "product": "SKU-12",
+            "price": 100
+          },
+          {
+            "product": "SKU-13",
+            "price": 100
+          },
+          {
+            "product": "SKU-14",
+            "price": 100
+          },
+          {
+            "product": "SKU-15",
+            "price": 100
+          },
+          {
+            "product": "SKU-16",
+            "price": 100
+          },
+          {
+            "product": "SKU-17",
+            "price": 100
+          },
+          {
+            "product": "SKU-18",
+            "price": 100
+          },
+          {
+            "product": "SKU-19",
+            "price": 100
+          },
+          {
+            "product": "SKU-20",
+            "price": 100
+          },
+          {
+            "product": "SKU-21",
+            "price": 100
+          },
+          {
+            "product": "SKU-22",
+            "price": 100
+          },
+          {
+            "product": "SKU-23",
+            "price": 100
+          },
+          {
+            "product": "SKU-24",
+            "price": 100
+          },
+          {
+            "product": "SKU-25",
+            "price": 100
+          },
+          {
+            "product": "SKU-26",
+            "price": 100
+          },
+          {
+            "product": "SKU-27",
+            "price": 100
+          },
+          {
+            "product": "SKU-28",
+            "price": 100
+          },
+          {
+            "product": "SKU-29",
+            "price": 100
+          },
+          {
+            "product": "SKU-30",
+            "price": 100
+          },
+          {
+            "product": "SKU-31",
+            "price": 100
+          },
+          {
+            "product": "SKU-32",
+            "price": 100
+          },
+          {
+            "product": "SKU-33",
+            "price": 100
+          },
+          {
+            "product": "SKU-34",
+            "price": 100
+          },
+          {
+            "product": "SKU-35",
+            "price": 100
+          },
+          {
+            "product": "SKU-36",
+            "price": 100
+          },
+          {
+            "product": "SKU-37",
+            "price": 100
+          },
+          {
+            "product": "SKU-38",
+            "price": 100
+          },
+          {
+            "product": "SKU-39",
+            "price": 100
+          },
+          {
+            "product": "SKU-40",
+            "price": 100
+          },
+          {
+            "product": "SKU-41",
+            "price": 100
+          },
+          {
+            "product": "SKU-42",
+            "price": 100
+          },
+          {
+            "product": "SKU-43",
+            "price": 100
+          },
+          {
+            "product": "SKU-44",
+            "price": 100
+          },
+          {
+            "product": "SKU-45",
+            "price": 100
+          },
+          {
+            "product": "SKU-46",
+            "price": 100
+          },
+          {
+            "product": "SKU-47",
+            "price": 100
+          },
+          {
+            "product": "SKU-48",
+            "price": 100
+          },
+          {
+            "product": "SKU-49",
+            "price": 100
+          },
+          {
+            "product": "SKU-50",
+            "price": 100
+          },
+          {
+            "product": "SKU-51",
+            "price": 100
+          },
+          {
+            "product": "SKU-52",
+            "price": 100
+          },
+          {
+            "product": "SKU-53",
+            "price": 100
+          },
+          {
+            "product": "SKU-54",
+            "price": 100
+          },
+          {
+            "product": "SKU-55",
+            "price": 100
+          },
+          {
+            "product": "SKU-56",
+            "price": 100
+          },
+          {
+            "product": "SKU-57",
+            "price": 100
+          },
+          {
+            "product": "SKU-58",
+            "price": 100
+          },
+          {
+            "product": "SKU-59",
+            "price": 100
+          },
+          {
+            "product": "SKU-60",
+            "price": 100
+          },
+          {
+            "product": "SKU-61",
+            "price": 100
+          },
+          {
+            "product": "SKU-62",
+            "price": 100
+          },
+          {
+            "product": "SKU-63",
+            "price": 100
+          },
+          {
+            "product": "SKU-64",
+            "price": 100
+          },
+          {
+            "product": "SKU-65",
+            "price": 100
+          },
+          {
+            "product": "SKU-66",
+            "price": 100
+          },
+          {
+            "product": "SKU-67",
+            "price": 100
+          },
+          {
+            "product": "SKU-68",
+            "price": 100
+          },
+          {
+            "product": "SKU-69",
+            "price": 100
+          },
+          {
+            "product": "SKU-70",
+            "price": 100
+          },
+          {
+            "product": "SKU-71",
+            "price": 100
+          },
+          {
+            "product": "SKU-72",
+            "price": 100
+          },
+          {
+            "product": "SKU-73",
+            "price": 100
+          },
+          {
+            "product": "SKU-74",
+            "price": 100
+          },
+          {
+            "product": "SKU-75",
+            "price": 100
+          },
+          {
+            "product": "SKU-76",
+            "price": 100
+          },
+          {
+            "product": "SKU-77",
+            "price": 100
+          },
+          {
+            "product": "SKU-78",
+            "price": 100
+          },
+          {
+            "product": "SKU-79",
+            "price": 100
+          },
+          {
+            "product": "SKU-80",
+            "price": 100
+          },
+          {
+            "product": "SKU-81",
+            "price": 100
+          },
+          {
+            "product": "SKU-82",
+            "price": 100
+          },
+          {
+            "product": "SKU-83",
+            "price": 100
+          },
+          {
+            "product": "SKU-84",
+            "price": 100
+          },
+          {
+            "product": "SKU-85",
+            "price": 100
+          },
+          {
+            "product": "SKU-86",
+            "price": 100
+          },
+          {
+            "product": "SKU-87",
+            "price": 100
+          },
+          {
+            "product": "SKU-88",
+            "price": 100
+          },
+          {
+            "product": "SKU-89",
+            "price": 100
+          },
+          {
+            "product": "SKU-90",
+            "price": 100
+          },
+          {
+            "product": "SKU-91",
+            "price": 100
+          },
+          {
+            "product": "SKU-92",
+            "price": 100
+          },
+          {
+            "product": "SKU-93",
+            "price": 100
+          },
+          {
+            "product": "SKU-94",
+            "price": 100
+          },
+          {
+            "product": "SKU-95",
+            "price": 100
+          },
+          {
+            "product": "SKU-96",
+            "price": 100
+          },
+          {
+            "product": "SKU-97",
+            "price": 100
+          }
+        ]
+      },
+      "consent": "not_applicable"
+    }
+  ]
+}

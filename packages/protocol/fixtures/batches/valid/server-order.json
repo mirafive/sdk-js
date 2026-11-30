@@ -1,0 +1,32 @@
+{
+  "sent_at": "2026-11-30T12:00:00.000Z",
+  "events": [
+    {
+      "event_id": "0192d4a8-7b1c-7e8a-9c1d-000000000101",
+      "type": "track",
+      "event": "$revenue",
+      "user_id": "user_42",
+      "revenue": {
+        "amount": 4900,
+        "currency": "EUR",
+        "entry_id": "shop:order_123",
+        "tax": 782,
+        "shipping": 490,
+        "discount": 500,
+        "items": [
+          {
+            "product": "SKU-LIFETIME",
+            "variant": "gift",
+            "quantity": 2,
+            "price": 2455
+          },
+          {
+            "product": "SKU-CARD",
+            "price": 0
+          }
+        ]
+      },
+      "consent": "not_applicable"
+    }
+  ]
+}

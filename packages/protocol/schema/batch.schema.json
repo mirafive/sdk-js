@@ -159,12 +159,20 @@
           "external_ids": {
             "type": "object",
             "propertyNames": {
-              "type": "string",
-              "enum": [
-                "stripe_customer",
-                "revenuecat_app_user",
-                "shopify_customer",
-                "shopware_customer"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "stripe_customer",
+                    "revenuecat_app_user",
+                    "shopify_customer",
+                    "shopware_customer"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "pattern": "^custom:[a-z0-9][a-z0-9_-]{0,39}$"
+                }
               ]
             },
             "additionalProperties": {
@@ -233,6 +241,52 @@
                   }
                 },
                 "required": ["id"]
+              },
+              "tax": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000000
+              },
+              "shipping": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000000
+              },
+              "discount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000000
+              },
+              "items": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "product": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    },
+                    "variant": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    },
+                    "quantity": {
+                      "default": 1,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    },
+                    "price": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000000
+                    }
+                  },
+                  "required": ["product", "price"]
+                }
               }
             },
             "required": ["amount", "currency"]

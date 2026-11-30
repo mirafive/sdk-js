@@ -11,7 +11,7 @@ import {
   toConsent,
   trimHost,
 } from "./helpers";
-import { cleanExternalIds, cleanProperties } from "./properties";
+import { cleanExternalIds, cleanKnownExternalIds, cleanProperties } from "./properties";
 import { personErasurePath } from "./wire";
 
 describe("eventIdFor", () => {
@@ -117,6 +117,20 @@ describe("cleanExternalIds", () => {
     ).toEqual({ stripe_customer: "cus_1" });
     expect(cleanExternalIds({ stripe_customer: " " })).toBeUndefined();
     expect(cleanExternalIds(null)).toBeUndefined();
+  });
+
+  test("cleanKnownExternalIds leaves custom types out", () => {
+    expect(cleanKnownExternalIds({ stripe_customer: "cus_1", "custom:crm": "7" })).toEqual({
+      stripe_customer: "cus_1",
+    });
+    expect(cleanKnownExternalIds({ "custom:crm": "7" })).toBeUndefined();
+  });
+
+  test("cleanProperties takes NaN or too many keys as 64, and fewer as fewer", () => {
+    const many = Object.fromEntries(Array.from({ length: 80 }, (_, index) => [`k${index}`, index]));
+    expect(Object.keys(cleanProperties(many, Number.NaN))).toHaveLength(64);
+    expect(Object.keys(cleanProperties(many, 100))).toHaveLength(64);
+    expect(Object.keys(cleanProperties(many, -1))).toHaveLength(0);
   });
 });
 

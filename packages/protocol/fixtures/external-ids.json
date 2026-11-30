@@ -1,0 +1,160 @@
+{
+  "description": "cleanExternalIds(input): the external_ids an SDK sends with identify, or null when none is left. Known types and custom:<slug> types (at most 10, the first ones); values are strings with more than whitespace, at most 200 UTF-16 code units (never fewer than the ingest counts), sent exactly as given (never trimmed or cut).",
+  "cases": [
+    {
+      "name": "a known type",
+      "input": {
+        "stripe_customer": "cus_1"
+      },
+      "output": {
+        "stripe_customer": "cus_1"
+      }
+    },
+    {
+      "name": "an unknown type is dropped",
+      "input": {
+        "stripe_customer": "cus_1",
+        "paypal_customer": "p"
+      },
+      "output": {
+        "stripe_customer": "cus_1"
+      }
+    },
+    {
+      "name": "a number is dropped",
+      "input": {
+        "stripe_customer": 12345
+      },
+      "output": null
+    },
+    {
+      "name": "whitespace only is dropped",
+      "input": {
+        "shopify_customer": "   "
+      },
+      "output": null
+    },
+    {
+      "name": "200 characters are kept, 201 dropped",
+      "input": {
+        "stripe_customer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "shopify_customer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "output": {
+        "stripe_customer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "name": "length counts UTF-16 code units",
+      "input": {
+        "stripe_customer": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂",
+        "shopify_customer": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂a"
+      },
+      "output": {
+        "stripe_customer": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"
+      }
+    },
+    {
+      "name": "values are never trimmed",
+      "input": {
+        "stripe_customer": " cus_1 ",
+        "custom:crm": " 7 "
+      },
+      "output": {
+        "stripe_customer": " cus_1 ",
+        "custom:crm": " 7 "
+      }
+    },
+    {
+      "name": "custom types",
+      "input": {
+        "custom:hubspot": "123",
+        "custom:own_crm-2": "a",
+        "custom:0": "b"
+      },
+      "output": {
+        "custom:hubspot": "123",
+        "custom:own_crm-2": "a",
+        "custom:0": "b"
+      }
+    },
+    {
+      "name": "a slug has 1 to 40 characters",
+      "input": {
+        "custom:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "1",
+        "custom:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "2",
+        "custom:": "3"
+      },
+      "output": {
+        "custom:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "1"
+      }
+    },
+    {
+      "name": "a slug is lowercase letters, digits, _ and -, starting with a letter or digit",
+      "input": {
+        "custom:HubSpot": "1",
+        "custom:-crm": "2",
+        "custom:_crm": "3",
+        "custom:hub spot": "4",
+        "custom:hubspot\n": "5",
+        "custom:ok": "6"
+      },
+      "output": {
+        "custom:ok": "6"
+      }
+    },
+    {
+      "name": "custom values follow the same rules",
+      "input": {
+        "custom:a": 1,
+        "custom:b": "  ",
+        "custom:c": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "custom:d": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "output": {
+        "custom:d": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "name": "at most 10 custom ids, the first usable ones",
+      "input": {
+        "custom:bad": "",
+        "custom:c0": "1",
+        "custom:c1": "1",
+        "custom:c2": "1",
+        "custom:c3": "1",
+        "custom:c4": "1",
+        "custom:c5": "1",
+        "custom:c6": "1",
+        "custom:c7": "1",
+        "custom:c8": "1",
+        "custom:c9": "1",
+        "custom:c10": "1",
+        "stripe_customer": "cus_1"
+      },
+      "output": {
+        "custom:c0": "1",
+        "custom:c1": "1",
+        "custom:c2": "1",
+        "custom:c3": "1",
+        "custom:c4": "1",
+        "custom:c5": "1",
+        "custom:c6": "1",
+        "custom:c7": "1",
+        "custom:c8": "1",
+        "custom:c9": "1",
+        "stripe_customer": "cus_1"
+      }
+    },
+    {
+      "name": "an empty object",
+      "input": {},
+      "output": null
+    },
+    {
+      "name": "nothing",
+      "input": null,
+      "output": null
+    }
+  ]
+}

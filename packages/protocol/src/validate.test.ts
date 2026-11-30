@@ -29,15 +29,45 @@ describe("validateEvent", () => {
     ).toEqual([{ path: "revenue.amount", message: "expected an integer" }]);
   });
 
-  test("still accepts the deprecated fee and tax, unchecked", () => {
+  test("checks an order's details and still ignores the deprecated fee", () => {
+    const revenue = {
+      event_id: "0192d4a8-7b1c-7e8a-9c1d-2b3e4f5a6b7c",
+      type: "track",
+      event: "$revenue",
+    };
+    expect(
+      validateEvent({ ...revenue, revenue: { amount: 1999, currency: "EUR", fee: 1.5, tax: 160 } }),
+    ).toEqual([]);
+    expect(
+      validateEvent({
+        ...revenue,
+        revenue: {
+          amount: 1999,
+          currency: "EUR",
+          items: [{ product: "SKU", price: 1, quantity: 0 }],
+        },
+      }),
+    ).toEqual([{ path: "revenue.items.0.quantity", message: "expected 1 to 1000000" }]);
+  });
+
+  test("names a custom external id's problem", () => {
     expect(
       validateEvent({
         event_id: "0192d4a8-7b1c-7e8a-9c1d-2b3e4f5a6b7c",
-        type: "track",
-        event: "$revenue",
-        revenue: { amount: 1999, currency: "EUR", fee: 1.5, tax: 160 },
+        type: "identify",
+        event: "$identify",
+        external_ids: { "custom:hubspot": "  ", "custom:CRM": "1" },
       }),
-    ).toEqual([]);
+    ).toEqual([
+      {
+        path: "external_ids.custom:hubspot",
+        message: "at least 1 character besides whitespace",
+      },
+      {
+        path: "external_ids.custom:CRM",
+        message: "a custom type is custom: and a lowercase slug of up to 40 characters",
+      },
+    ]);
   });
 
   test("page_event_id is a hint: a malformed one is no problem, as the ingest drops it", () => {

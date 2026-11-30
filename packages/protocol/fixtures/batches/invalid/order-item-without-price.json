@@ -1,0 +1,20 @@
+{
+  "events": [
+    {
+      "event_id": "0192d4a8-7b1c-7e8a-9c1d-00000000020f",
+      "type": "track",
+      "event": "$revenue",
+      "user_id": "user_42",
+      "revenue": {
+        "amount": 4900,
+        "currency": "EUR",
+        "items": [
+          {
+            "product": "SKU"
+          }
+        ]
+      },
+      "consent": "not_applicable"
+    }
+  ]
+}

@@ -18,7 +18,15 @@ export {
   trimHost,
   type ConsentInput,
 } from "./helpers";
-export { cleanExternalIds, cleanProperties } from "./properties";
+export {
+  cleanExternalIds,
+  cleanKnownExternalIds,
+  cleanOrder,
+  cleanProperties,
+  cutText,
+  type Order,
+  type OrderInput,
+} from "./properties";
 export { piiKinds, redactPii, type PiiBlank, type PiiCounts, type PiiKind } from "./pii";
 export {
   chunkRefusals,

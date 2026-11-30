@@ -9,6 +9,7 @@
 import {
   billingIntervals,
   consentStates,
+  customIdType,
   externalIdTypes,
   LIMITS,
   revenueKinds,
@@ -53,6 +54,24 @@ export function isDateTime(value: string): boolean {
   );
 }
 
+/**
+ * A string's length as the ingest's schema counts it (Zod 4.6): in code points, so a surrogate
+ * pair (an emoji) is one character. SDKs cut in UTF-16 code units, which is never less.
+ */
+function codePoints(text: string): number {
+  let count = text.length;
+  for (let index = 0; index < text.length - 1; index += 1) {
+    if (
+      (text.charCodeAt(index) & 0xfc00) === 0xd800 &&
+      (text.charCodeAt(index + 1) & 0xfc00) === 0xdc00
+    ) {
+      count -= 1;
+      index += 1;
+    }
+  }
+  return count;
+}
+
 const string =
   (options: {
     min?: number;
@@ -67,9 +86,10 @@ const string =
       return;
     }
     const text = options.trim ? value.trim() : value;
-    if (options.min !== undefined && text.length < options.min) {
+    const length = codePoints(text);
+    if (options.min !== undefined && length < options.min) {
       issues.push({ path, message: `at least ${options.min} character(s)` });
-    } else if (text.length > options.max) {
+    } else if (length > options.max) {
       issues.push({ path, message: `at most ${options.max} characters` });
     }
     if (options.pattern && !options.pattern.test(text)) {
@@ -144,7 +164,7 @@ const object =
 const scalar = (value: unknown) =>
   typeof value === "boolean" ||
   (typeof value === "number" && Number.isFinite(value)) ||
-  (typeof value === "string" && value.length <= LIMITS.stringLength);
+  (typeof value === "string" && codePoints(value) <= LIMITS.stringLength);
 
 const properties: Check = (value, path, issues) => {
   if (!isObject(value)) {
@@ -154,7 +174,7 @@ const properties: Check = (value, path, issues) => {
   const keys = Object.keys(value);
   for (const key of keys) {
     const at = join(path, key);
-    if (key.length < 1 || key.length > LIMITS.propertyKeyLength) {
+    if (key.length < 1 || codePoints(key) > LIMITS.propertyKeyLength) {
       issues.push({ path: at, message: `keys have 1 to ${LIMITS.propertyKeyLength} characters` });
     }
     const item = value[key];
@@ -246,15 +266,34 @@ function rules() {
     );
   };
 
-  const minor = integer(-1e15, 1e15);
+  const minor = integer(-LIMITS.maxMinor, LIMITS.maxMinor);
+  const price = integer(0, LIMITS.maxMinor);
   const id = string({ max: LIMITS.idLength });
+  const text = string({ min: 1, max: LIMITS.stringLength, trim: true });
+  const line = object({ product: text, variant: text, quantity: integer(1, 1_000_000), price }, [
+    "product",
+    "price",
+  ]);
   const revenue = object(
     {
       amount: minor,
       currency: string({ min: 3, max: 3, hint: "an ISO 4217 code" }),
       entry_id: id,
       kind: oneOf(revenueKinds),
-      // `fee` and `tax` are deprecated: unchecked and ignored, like any other unknown key.
+      // `fee` is deprecated: unchecked and ignored, like any other unknown key.
+      tax: price,
+      shipping: price,
+      discount: price,
+      items: (value, path, issues) => {
+        if (!Array.isArray(value)) {
+          issues.push({ path, message: "expected a list" });
+          return;
+        }
+        if (value.length > LIMITS.orderItems) {
+          issues.push({ path, message: `at most ${LIMITS.orderItems} order lines` });
+        }
+        value.forEach((entry, index) => line(entry, join(path, index), issues));
+      },
       refund_of: id,
       product: id,
       subscription: object(
@@ -271,38 +310,59 @@ function rules() {
     ["amount", "currency"],
   );
 
+  // Custom types as the ingest checks them: untrimmed values, at most 10 of them.
   const externalIds: Check = (value, path, issues) => {
     if (!isObject(value)) {
       issues.push({ path, message: "expected an object" });
       return;
     }
+    let custom = 0;
     for (const [key, item] of Object.entries(value)) {
-      if (!(externalIdTypes as readonly string[]).includes(key)) {
+      const at = join(path, key);
+      if (key.startsWith("custom:")) {
+        custom += 1;
+        if (!customIdType.test(key)) {
+          issues.push({
+            path: at,
+            message: "a custom type is custom: and a lowercase slug of up to 40 characters",
+          });
+        } else if (typeof item !== "string") {
+          if (item !== undefined) issues.push({ path: at, message: "expected a string" });
+        } else if (!item.trim()) {
+          issues.push({ path: at, message: "at least 1 character besides whitespace" });
+        } else if (item.length > LIMITS.idLength) {
+          // Unlike the schema's own strings, the ingest counts a custom id in UTF-16 code units.
+          issues.push({ path: at, message: `at most ${LIMITS.idLength} UTF-16 code units` });
+        }
+      } else if (!(externalIdTypes as readonly string[]).includes(key)) {
         issues.push({
-          path: join(path, key),
-          message: `expected one of ${externalIdTypes.join(", ")}`,
+          path: at,
+          message: `expected one of ${externalIdTypes.join(", ")}, or custom:<slug>`,
         });
       } else if (item !== undefined) {
-        string({ min: 1, max: LIMITS.idLength })(item, join(path, key), issues);
+        string({ min: 1, max: LIMITS.idLength })(item, at, issues);
       }
+    }
+    if (custom > LIMITS.customIds) {
+      issues.push({ path, message: `at most ${LIMITS.customIds} custom ids per event` });
     }
   };
 
-  const text = string({ max: 200, trim: true });
+  const field = string({ max: 200, trim: true });
   const touchpoint = object(
     {
       kind: oneOf(touchpointKinds),
       channel: oneOf(touchpointChannels),
-      source: text,
-      medium: text,
-      campaign: text,
-      content: text,
-      campaign_id: text,
-      ad_group_id: text,
-      ad_id: text,
-      code: text,
+      source: field,
+      medium: field,
+      campaign: field,
+      content: field,
+      campaign_id: field,
+      ad_group_id: field,
+      ad_id: field,
+      code: field,
       answer: string({ max: 500, trim: true }),
-      external_ref: text,
+      external_ref: field,
     },
     ["kind"],
   );

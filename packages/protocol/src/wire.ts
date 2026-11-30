@@ -19,6 +19,12 @@ export const LIMITS = {
   arrayLength: 50,
   urlLength: 4096,
   idLength: 200,
+  /** Lines of an order (`revenue.items`). */
+  orderItems: 100,
+  /** `custom:` external ids per event. */
+  customIds: 10,
+  /** Money in minor units, either way. */
+  maxMinor: 1e15,
   /** Events older than this are rejected unless they come with a secret key (backfills). */
   maxClientAgeDays: 7,
 } as const;
@@ -63,7 +69,14 @@ export const externalIdTypes = [
   "shopware_customer",
 ] as const;
 export type ExternalIdType = (typeof externalIdTypes)[number];
-export type ExternalIds = Partial<Record<ExternalIdType, string>>;
+/**
+ * Your own id type for a person, such as a CRM's: `custom:` and a lowercase slug of 1 to 40
+ * characters (`custom:hubspot`), matching `customIdType`. Never verified for money.
+ */
+export type CustomIdType = `custom:${string}`;
+/** `custom:` and a lowercase slug: letters, digits, `_` and `-`, starting with a letter or digit. */
+export const customIdType = /^custom:[a-z0-9][a-z0-9_-]{0,39}$/;
+export type ExternalIds = Partial<Record<ExternalIdType | CustomIdType, string>>;
 
 /** What a ledger entry is: one-time money, a subscription payment, or money taken back. */
 export const revenueKinds = [
@@ -79,9 +92,21 @@ export type RevenueKind = (typeof revenueKinds)[number];
 export const billingIntervals = ["day", "week", "month", "year"] as const;
 export type BillingInterval = (typeof billingIntervals)[number];
 
+/** One line of an order. */
+export interface OrderItem {
+  /** The product's id or SKU. Trimmed; 1 to 2048 characters. */
+  product: string;
+  /** Trimmed; 1 to 2048 characters. Leave it out rather than sending it empty. */
+  variant?: string;
+  /** 1 to 1,000,000. Default 1. */
+  quantity?: number;
+  /** The price of one, in minor units, tax included, before the order's discount. 0 to 10^15. */
+  price: number;
+}
+
 /** Money on an event, in integer minor units. Only secret keys may send it. */
 export interface Revenue {
-  /** What the customer paid. Negative for a refund or dispute. */
+  /** What the customer paid, tax included. Negative for a refund or dispute. */
   amount: number;
   /** ISO 4217, for example `EUR`. */
   currency: string;
@@ -90,8 +115,14 @@ export interface Revenue {
   kind?: RevenueKind;
   /** @deprecated Ignored by the server since 2.2.0, and removed in 3.0.0. */
   fee?: number;
-  /** @deprecated Ignored by the server since 2.2.0, and removed in 3.0.0. */
+  /** The tax (VAT) included in `amount`, in minor units, 0 to 10^15. An order detail. */
   tax?: number;
+  /** The shipping included in `amount`, in minor units, 0 to 10^15. */
+  shipping?: number;
+  /** The discount already taken off `amount`, in minor units, 0 to 10^15. */
+  discount?: number;
+  /** The order's lines, at most 100. */
+  items?: OrderItem[];
   refund_of?: string;
   product?: string;
   subscription?: {

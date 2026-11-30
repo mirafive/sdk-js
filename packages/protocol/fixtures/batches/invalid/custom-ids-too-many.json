@@ -1,0 +1,24 @@
+{
+  "events": [
+    {
+      "event_id": "0192d4a8-7b1c-7e8a-9c1d-00000000030a",
+      "type": "identify",
+      "event": "$identify",
+      "user_id": "user_42",
+      "external_ids": {
+        "custom:c0": "1",
+        "custom:c1": "1",
+        "custom:c2": "1",
+        "custom:c3": "1",
+        "custom:c4": "1",
+        "custom:c5": "1",
+        "custom:c6": "1",
+        "custom:c7": "1",
+        "custom:c8": "1",
+        "custom:c9": "1",
+        "custom:c10": "1"
+      },
+      "consent": "not_applicable"
+    }
+  ]
+}
