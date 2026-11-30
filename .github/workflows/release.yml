@@ -84,18 +84,20 @@ jobs:
           manifest() { node -e 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(m.name + "\t" + m.version)'; }
           while IFS=$'\t' read -r name version dist_tag tarball notes; do
             [[ "$dist_tag" == latest || "$dist_tag" == next ]] || { echo "::error::bad npm tag in plan: $dist_tag"; exit 1; }
-            [[ "$tarball" =~ ^[a-z0-9.-]+\.tgz$ && -f "release/$tarball" ]] || { echo "::error::bad tarball in plan"; exit 1; }
+            [[ "$tarball" =~ ^[a-z0-9][a-z0-9.-]*\.tgz$ && -f "release/$tarball" ]] || { echo "::error::bad tarball in plan"; exit 1; }
+            # npm reads `release/x.tgz` as the GitHub repository release/x.tgz; `./` makes it a file.
+            file="./release/$tarball"
             [[ "$notes" =~ ^[a-z0-9-]+\.md$ && -f "release/$notes" ]] || { echo "::error::bad notes in plan"; exit 1; }
             folder="${notes%.md}"
             [[ -f "packages/$folder/package.json" ]] || { echo "::error::no package $folder"; exit 1; }
             expected="$(manifest < "packages/$folder/package.json")"
             [[ "$expected" == "$name"$'\t'"$version" ]] || { echo "::error::$name@$version is not what packages/$folder holds"; exit 1; }
-            [[ "$(tar -xzOf "release/$tarball" package/package.json | manifest)" == "$expected" ]] || { echo "::error::release/$tarball is not $name@$version"; exit 1; }
+            [[ "$(tar -xzOf "$file" package/package.json | manifest)" == "$expected" ]] || { echo "::error::$file is not $name@$version"; exit 1; }
             tag="$name@$version"
             if npm view "$tag" version >/dev/null 2>&1; then
               echo "$tag is on npm already"
             else
-              npm publish "release/$tarball" --access public --provenance --tag "$dist_tag" --ignore-scripts
+              npm publish "$file" --access public --provenance --tag "$dist_tag" --ignore-scripts
             fi
             if ! gh release view "$tag" >/dev/null 2>&1; then
               kind=--latest=false

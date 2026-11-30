@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { parseManifest } from "./manifest";
 import { planRelease, releaseNotes } from "./release";
-import { dependencyOrder } from "./workspace";
+import { dependencyOrder, root } from "./workspace";
 
 // The headings as the changelogs write them, with an em dash before the date.
 const changelog = `# Changelog
@@ -92,5 +92,16 @@ describe("dependencyOrder", () => {
         entry("b", { "@mirafive/a": "workspace:*" }),
       ]),
     ).toThrow("dependency cycle");
+  });
+});
+
+describe("release.yml", () => {
+  // npm 11 reads `release/x.tgz` as the GitHub repository release/x.tgz (run 46413503411).
+  test("hands npm publish a file path, never something npm could read as a package spec", async () => {
+    const workflow = await Bun.file(`${root}/.github/workflows/release.yml`).text();
+    expect([...workflow.matchAll(/npm publish "([^"]+)"/g)].map((match) => match[1])).toEqual([
+      "$file",
+    ]);
+    expect(workflow).toContain('file="./release/$tarball"');
   });
 });
