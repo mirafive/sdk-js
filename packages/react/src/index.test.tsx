@@ -1,8 +1,14 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { createNoopMira } from "@mirafive/web";
 import { renderToString } from "react-dom/server";
 
 import { MiraProvider, useIdentify, useMira, useTrackOnMount } from "./index";
+
+function Track() {
+  useMira().track("from_render");
+  return null;
+}
 
 function Page() {
   const mira = useMira<{ signup_started: { plan: "pro" } }>();
@@ -32,11 +38,7 @@ describe("server rendering", () => {
 
   test("passes a client made by the app through", () => {
     const calls: string[] = [];
-    const client = { ...createRecorder(calls) };
-    function Track() {
-      useMira().track("from_render");
-      return null;
-    }
+    const client = { ...createNoopMira(), track: (name: string) => void calls.push(name) };
     renderToString(
       <MiraProvider client={client}>
         <Track />
@@ -45,21 +47,3 @@ describe("server rendering", () => {
     expect(calls).toEqual(["from_render"]);
   });
 });
-
-function createRecorder(calls: string[]) {
-  const nothing = () => {};
-  return {
-    init: nothing,
-    page: nothing,
-    track: (name: string) => void calls.push(name),
-    survey: nothing,
-    identify: nothing,
-    group: nothing,
-    consent: nothing,
-    setLocation: nothing,
-    reset: nothing,
-    flush: () => Promise.resolve(),
-    status: { analytics: "unknown", marketing: "unknown" } as const,
-    anonymousId: undefined,
-  };
-}

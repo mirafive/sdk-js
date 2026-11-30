@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.0 — 2026-11-30
+
+### Added
+
+- `useIdentify(userId, traits, options)` takes `@mirafive/web`'s identify options, so
+  `externalIds` (Stripe, RevenueCat, Shopify, Shopware) link the person's money to this user.
+- `eventIdFor` is exported, for stable event ids without importing `@mirafive/web`.
+- `useTrackOnMount` accepts `$non_interaction: true` with typed events, like `track`.
+
+### Fixed
+
+- `<MiraProvider>` no longer starts the client while rendering. Render hands out the page's one
+  client, not yet started; an effect starts it with the provider's options. Rendering is free of
+  side effects under StrictMode, concurrent rendering and hydration, and nothing is lost: calls
+  made before the start (also by children's effects, which run first) are kept and replayed. A
+  provider without `publicKey` warns from its effect and hands out the stand-in.
+- `sharedMira(options)` is documented as what it always was: it starts the client, so call it
+  from an effect or an event handler, not during render.
+
 ## 2.0.3 — 2026-11-23
 
 ### Changed

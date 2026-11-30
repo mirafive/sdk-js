@@ -39,21 +39,22 @@ function Pricing() {
   return <button onClick={() => mira.track("signup_started", { plan: "pro" })}>Start</button>;
 }
 
-function Session({ user }: { user?: { id: string; plan: string } }) {
+function Session({ user }: { user?: { id: string; plan: string; stripeId?: string } }) {
   // Identifies on sign-in, resets on sign-out.
-  useIdentify(user?.id, { plan: user?.plan });
+  useIdentify(user?.id, { plan: user?.plan }, { externalIds: { stripe_customer: user?.stripeId } });
   return null;
 }
 ```
 
 ## API
 
-| Export                                              | What it does                                                                                                                                                                                                                                    |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<MiraProvider publicKey="mira_pk_…" {...options}>` | Starts the client in the browser, once per page. Takes every `@mirafive/web` option (`host`, `consent`, `autocapture`, `adapters`, `debug`), or `client` for one you made with `createMira()`. (`key` is reserved by React, hence `publicKey`.) |
-| `useMira<Events>()`                                 | The client: `track`, `page`, `identify`, `group`, `survey`, `consent`, `reset`, `flush`, `status`, `anonymousId`. On a server or without a provider, a stand-in that does nothing.                                                              |
-| `useIdentify(userId, traits?)`                      | `identify` when a user id appears or changes, `reset` when it goes away.                                                                                                                                                                        |
-| `useTrackOnMount(name, properties?)`                | One event per mount, also under StrictMode.                                                                                                                                                                                                     |
+| Export                                              | What it does                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `<MiraProvider publicKey="mira_pk_…" {...options}>` | Starts the client in the browser, once per page, from an effect (rendering has no side effects; calls made before the start are kept). Takes every `@mirafive/web` option (`host`, `consent`, `autocapture`, `adapters`, `debug`), or `client` for one you made with `createMira()`. The first render's options and key stay. (`key` is reserved by React, hence `publicKey`.) |
+| `useMira<Events>()`                                 | The client: `track`, `page`, `identify`, `group`, `survey`, `consent`, `reset`, `flush`, `status`, `anonymousId`. On a server or without a provider, a stand-in that does nothing.                                                                                                                                                                                             |
+| `useIdentify(userId, traits?, options?)`            | `identify` when a user id appears or changes, `reset` when it goes away. `options.externalIds` links the person's ids in other systems (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`).                                                                                                                                                    |
+| `useTrackOnMount(name, properties?)`                | One event per mount, also under StrictMode. `$non_interaction: true` marks an event the person did not cause.                                                                                                                                                                                                                                                                  |
+| `eventIdFor(key)`                                   | A stable event id for a business key (`await eventIdFor("order:123:paid")`), the same in every SDK.                                                                                                                                                                                                                                                                            |
 
 Typed events: `useMira<{ signup_started: { plan: "free" | "pro" } }>()` checks names and
 properties. Everything about consent, automatic events and delivery is in the
@@ -80,5 +81,7 @@ Rules for integrating MIRA FIVE correctly. They hold for every MIRA FIVE SDK.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
   own. Do not `await` or `try` them. Call `flush()`/`shutdown()` only at the end of a script or a
   serverless function.
+- **React:** render `<MiraProvider>` once near the root and use `useMira()` below it. Never call
+  `createMira()` or `sharedMira()` during render; the provider starts the client in an effect.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to your server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.
