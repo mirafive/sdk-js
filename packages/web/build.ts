@@ -1,35 +1,19 @@
 /**
- * Builds dist/: ES modules with source maps (Bun), and declarations (TypeScript) with explicit
- * `.js` extensions, so they resolve under `moduleResolution: "nodenext"` too. Dependencies and
- * peers stay external.
- * Also the script-tag files (IIFE, bundled by Bun, minified by terser), with their sizes:
- * dist/mira.js and its siblings, each loaded only on a page that needs it (`mira-consent.js`,
- * `mira-shopify.js`, `mira-recorder.js`, `mira-signals.js`), and pixel mode's
- * `mira-shopify-pixel.js`. The recorder is also dist/replay/recorder.js, the chunk `createMira`
- * imports dynamically. Both bundle `@rrweb/record`, so the package has no dependency on it and
- * records with exactly the release whose defaults its tests pin.
+ * Besides the npm entry (scripts/build-package.ts), the script-tag files (IIFE, bundled by Bun,
+ * minified by terser), with their sizes: dist/mira.js and its siblings, each loaded only on a page
+ * that needs it (`mira-consent.js`, `mira-shopify.js`, `mira-recorder.js`, `mira-signals.js`),
+ * and pixel mode's `mira-shopify-pixel.js`. The recorder is also dist/replay/recorder.js, the chunk
+ * `createMira` imports dynamically. Both bundle `@rrweb/record`, so the package has no dependency
+ * on it and records with exactly the release whose defaults its tests pin.
  */
 import type { BunPlugin } from "bun";
-import { existsSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 
 import { minify } from "terser";
 
+import { buildPackage, bundle } from "../../scripts/build-package";
+
 const dir = import.meta.dir;
-const entries = ["src/index.ts"];
-const manifest = await Bun.file(`${dir}/package.json`).json();
-const external: string[] = manifest.mira?.external ?? [];
 
-await rm(`${dir}/dist`, { recursive: true, force: true });
-
-// "use client" entries are built one by one, so the directive is the first line of their file.
-const client: string[] = [];
-const rest: string[] = [];
-for (const entry of entries) {
-  const head = (await Bun.file(`${dir}/${entry}`).text()).trimStart();
-  (head.startsWith('"use client"') ? client : rest).push(`${dir}/${entry}`);
-}
 /**
  * The npm entry imports the recorder and the signals detector at runtime only: each stays a chunk
  * of its own (built below).
@@ -47,33 +31,12 @@ const recorderApart: BunPlugin = {
     }));
   },
 };
-const build = async (entrypoints: string[], banner?: string) => {
-  if (!entrypoints.length) return;
-  const result = await Bun.build({
-    entrypoints,
-    root: `${dir}/src`,
-    outdir: `${dir}/dist`,
-    format: "esm",
-    target: "browser",
-    packages: "external",
-    external,
-    splitting: entrypoints.length > 1,
-    sourcemap: "linked",
-    plugins: [recorderApart],
-    ...(banner ? { banner } : {}),
-  });
-  if (!result.success) {
-    for (const log of result.logs) console.error(log);
-    process.exit(1);
-  }
-};
-for (const entry of client) await build([entry], '"use client";');
-await build(rest);
+await buildPackage(dir, { plugins: [recorderApart] });
 
 /** rrweb's license travels with the files that contain it. */
 const RRWEB_NOTICE =
   "/*! Contains @rrweb/record (https://github.com/rrweb-io/rrweb), MIT License, Copyright (c) 2018 Contributors (https://github.com/rrweb-io/rrweb/graphs/contributors) and SmartX Inc. */";
-const recorderChunk = await Bun.build({
+await bundle({
   entrypoints: [`${dir}/src/replay/recorder.ts`],
   root: `${dir}/src`,
   outdir: `${dir}/dist`,
@@ -83,13 +46,9 @@ const recorderChunk = await Bun.build({
   sourcemap: "linked",
   banner: RRWEB_NOTICE,
 });
-if (!recorderChunk.success) {
-  for (const log of recorderChunk.logs) console.error(log);
-  process.exit(1);
-}
 
 // The signals detector for npm: its own chunk, like the recorder's.
-const signalsChunk = await Bun.build({
+await bundle({
   entrypoints: [`${dir}/src/signals/detector.ts`],
   root: `${dir}/src`,
   outdir: `${dir}/dist`,
@@ -98,41 +57,6 @@ const signalsChunk = await Bun.build({
   external: ["@mirafive/protocol"],
   sourcemap: "linked",
 });
-if (!signalsChunk.success) {
-  for (const log of signalsChunk.logs) console.error(log);
-  process.exit(1);
-}
-
-const tsc = Bun.spawn([`${dir}/node_modules/.bin/tsc`, "-p", `${dir}/tsconfig.build.json`], {
-  stdout: "inherit",
-  stderr: "inherit",
-});
-if ((await tsc.exited) !== 0) process.exit(1);
-
-// `from "./mira"` → `from "./mira.js"`; comment lines hold examples, not imports.
-for await (const file of new Bun.Glob("**/*.d.ts").scan({ cwd: `${dir}/dist` })) {
-  const path = `${dir}/dist/${file}`;
-  const folder = dirname(path);
-  const text = (await readFile(path, "utf8"))
-    .split("\n")
-    .map((line) =>
-      /^\s*(\*|\/\/|\/\*)/.test(line)
-        ? line
-        : line.replace(
-            /(\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)(["'])(\.\.?\/[^"']*)\2/g,
-            (match, prefix: string, quote: string, specifier: string) => {
-              if (/\.(js|json)$/.test(specifier)) return match;
-              if (existsSync(`${folder}/${specifier}.d.ts`))
-                return `${prefix}${quote}${specifier}.js${quote}`;
-              if (existsSync(`${folder}/${specifier}/index.d.ts`))
-                return `${prefix}${quote}${specifier}/index.js${quote}`;
-              throw new Error(`cannot resolve ${specifier} in ${file}`);
-            },
-          ),
-    )
-    .join("\n");
-  await writeFile(path, text);
-}
 
 /**
  * One script-tag file: an IIFE bundled by Bun and minified by terser, whose output is about 6%
@@ -144,16 +68,12 @@ async function scriptFile(
   naming: string,
   options: { banner?: string; define?: Record<string, string> } = {},
 ): Promise<string> {
-  const result = await Bun.build({
+  const result = await bundle({
     entrypoints: [`${dir}/src/${entry}`],
     format: "iife",
     target: "browser",
     ...options,
   });
-  if (!result.success) {
-    for (const log of result.logs) console.error(log);
-    process.exit(1);
-  }
   const output = result.outputs[0];
   if (!output) process.exit(1);
   const { code } = await minify(await output.text(), {
@@ -239,5 +159,3 @@ for (const [file, parts] of Object.entries(FORBIDDEN)) {
     }
   }
 }
-
-console.log(`✓ built ${manifest.name}`);
