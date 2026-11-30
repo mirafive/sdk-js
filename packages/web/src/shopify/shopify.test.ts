@@ -1470,7 +1470,6 @@ describe("storefront visitor id", () => {
         url.endsWith("cart/update.js")
           ? new Promise<Response>((resolve) => {
               release = () => resolve(new Response("{}", { status: 200 }));
-              void init;
             })
           : real(url, init),
     });
