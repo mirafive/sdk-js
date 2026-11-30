@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.3.0
+
+### Added
+
+- Everything `@mirafive/node` 2.4.0 adds to the event methods: order details on `revenue`
+  (`tax`, `shipping`, `discount`, `items`), custom external ids on `identify`, and
+  `$non_interaction` on typed events.
+
+### Changed
+
+- Requires `@mirafive/node` 2.4.0 and `@mirafive/protocol` 2.7.0.
+
+### Fixed
+
+- A throwing `onError` can no longer roll back the mutation that scheduled an event.
+- An event with a `bigint` is scheduled with its decimal string, as it is sent, instead of being
+  dropped.
+- `deliver()` counts each event once: a warning about a dropped detail (a location, an order
+  detail) no longer counts as a failure, an event the ingest rejects or a batch it drops does, and
+  a disabled client reports nothing as `sent`.
+
 ## 2.2.0 — 2026-11-10
 
 ### Added

@@ -2,15 +2,24 @@ import { describe, expect, test } from "bun:test";
 
 import { validateEvent } from "@mirafive/protocol";
 
+import type { Fetch } from "@mirafive/node";
+
 import { eventIdFor, MiraConvex, type MiraEvent, type SchedulerCtx } from "./index";
 
-/** A fake ingest that accepts everything and keeps what it received. */
-function fakeFetch() {
+/** A fake ingest that keeps what it received and answers 202, rejecting the given indexes. */
+function fakeFetch(options: { rejected?: number[]; status?: number } = {}) {
   const events: Record<string, any>[] = [];
-  const fetch = (async (_url: string, init: RequestInit) => {
-    events.push(...(JSON.parse(init.body as string) as { events: Record<string, any>[] }).events);
-    return Response.json({ accepted: 1, duplicates: 0, rejected: [] }, { status: 202 });
-  }) as unknown as typeof globalThis.fetch;
+  const fetch: Fetch = async (_url, init) => {
+    const body: { events: Record<string, any>[] } = JSON.parse(
+      typeof init.body === "string" ? init.body : "{}",
+    );
+    events.push(...body.events);
+    const rejected = (options.rejected ?? []).map((index) => ({ index, reason: "invalid: x" }));
+    return Response.json(
+      { accepted: 1, duplicates: 0, rejected },
+      { status: options.status ?? 202 },
+    );
+  };
   return { fetch, events };
 }
 
@@ -30,6 +39,8 @@ function fakeCtx() {
 }
 
 const options = { secretKey: "mira_sk_test", host: "https://ingest.example" };
+const busy: Fetch = async () => Response.json({ error: "rate_limited" }, { status: 429 });
+const refused: Fetch = async () => Response.json({ error: "unknown_key" }, { status: 401 });
 const DELIVER = { name: "internal.mira.deliver" };
 
 describe("MiraConvex", () => {
@@ -89,7 +100,7 @@ describe("MiraConvex", () => {
         dedupeKey: "order:1:revenue",
       },
       { method: "touchpoint", kind: "survey", userId: "u1", source: "podcast" },
-      { method: "touchpoint", kind: "survey", userId: "u1" } as never,
+      { method: "touchpoint", kind: "survey", userId: "u1" },
     ]);
     // The last one is invalid on purpose: a touchpoint needs a channel or a source.
     expect(result.sent).toBe(5);
@@ -113,7 +124,7 @@ describe("MiraConvex", () => {
     const fake = fakeFetch();
     const mira = new MiraConvex(DELIVER, { ...options, fetch: fake.fetch });
     const result = await mira.deliver([
-      { method: "nope" } as never,
+      JSON.parse('{ "method": "nope" }'),
       { method: "track", event: "ok" },
     ]);
     expect(result).toEqual({
@@ -121,6 +132,60 @@ describe("MiraConvex", () => {
       failed: 1,
       errors: ["MIRA FIVE: unknown method: nope"],
     });
+  });
+
+  test("a throwing onError never fails the mutation", async () => {
+    const mira = new MiraConvex(DELIVER, {
+      ...options,
+      onError: () => {
+        throw new Error("the host's handler broke");
+      },
+    });
+    const ctx: SchedulerCtx = {
+      scheduler: { runAfter: () => Promise.reject(new Error("nope")) },
+    };
+    expect(await mira.track(ctx, { event: "x" })).toBeUndefined();
+  });
+
+  test("a bigint is scheduled as its decimal string, not dropped with the event", async () => {
+    const { ctx, scheduled } = fakeCtx();
+    const errors: string[] = [];
+    const mira = new MiraConvex(DELIVER, { ...options, onError: (e) => errors.push(e.message) });
+    await mira.track(ctx, { event: "big", properties: { seats: 12n } });
+    expect(errors).toEqual([]);
+    expect(scheduled[0]?.args.events[0]).toMatchObject({ properties: { seats: "12" } });
+  });
+
+  test("counts each event once: a warning is no failure, a rejection or a drop is", async () => {
+    const fake = fakeFetch({ rejected: [1] });
+    const mira = new MiraConvex(DELIVER, { ...options, fetch: fake.fetch, onError: () => {} });
+    const result = await mira.deliver([
+      // Its location is dropped and reported; the event is still sent.
+      { method: "track", event: "a", context: { location: { latitude: 91, longitude: 0 } } },
+      { method: "track", event: "rejected_by_the_ingest" },
+      { method: "revenue", amount: 1.5, currency: "EUR" },
+      { method: "track", event: "d", dedupeKey: "d" },
+    ]);
+    expect(result).toMatchObject({ sent: 2, failed: 2 });
+    expect(result.errors).toHaveLength(3);
+
+    const down = fakeFetch({ status: 400 });
+    const dropped = await new MiraConvex(DELIVER, { ...options, fetch: down.fetch }).deliver([
+      { method: "track", event: "a" },
+      { method: "track", event: "b" },
+    ]);
+    expect(dropped).toMatchObject({ sent: 0, failed: 2 });
+  });
+
+  test("a disabled client checks the input and sends nothing", async () => {
+    const fake = fakeFetch();
+    const mira = new MiraConvex(DELIVER, { ...options, enabled: false, fetch: fake.fetch });
+    const result = await mira.deliver([
+      { method: "track", event: "a" },
+      { method: "touchpoint", kind: "survey", userId: "u1" },
+    ]);
+    expect(result).toMatchObject({ sent: 0, failed: 1 });
+    expect(fake.events).toEqual([]);
   });
 
   test("reports a missing key instead of throwing", async () => {
@@ -135,10 +200,10 @@ describe("deletePerson", () => {
   test("erases through the node client and returns the proof", async () => {
     const proof = { request_id: "r1", deleted: { events: 1 }, revenue_kept: 0, completed_at: "x" };
     const calls: { url: string; method: string | undefined }[] = [];
-    const fetch = (async (url: string, init: RequestInit) => {
+    const fetch: Fetch = async (url, init) => {
       calls.push({ url, method: init.method });
       return Response.json(proof);
-    }) as unknown as typeof globalThis.fetch;
+    };
     const mira = new MiraConvex(DELIVER, { ...options, fetch });
     expect(await mira.deletePerson("cust 1")).toEqual(proof);
     expect(calls).toEqual([
@@ -147,15 +212,11 @@ describe("deletePerson", () => {
   });
 
   test("throws a retryable MiraError for a busy ingest and a final one for a bad key", async () => {
-    const busy = (async () =>
-      Response.json({ error: "rate_limited" }, { status: 429 })) as unknown as typeof fetch;
     const busyError = await new MiraConvex(DELIVER, { ...options, fetch: busy })
       .deletePerson("u1", { maxRetries: 0 })
       .catch((error: unknown) => error);
     expect(busyError).toMatchObject({ name: "MiraError", code: "rate_limited", retryable: true });
 
-    const refused = (async () =>
-      Response.json({ error: "unknown_key" }, { status: 401 })) as unknown as typeof fetch;
     const refusedError = await new MiraConvex(DELIVER, { ...options, fetch: refused })
       .deletePerson("u1")
       .catch((error: unknown) => error);

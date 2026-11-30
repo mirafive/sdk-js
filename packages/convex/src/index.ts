@@ -29,6 +29,7 @@ import {
   eventIdFor,
   Mira,
   MiraError,
+  uuidv7,
   type DeletePersonOptions,
   type EventMap,
   type GroupInput,
@@ -72,17 +73,38 @@ export interface SchedulerCtx {
 }
 
 export interface DeliverResult {
+  /** Events the ingest accepted. */
   sent: number;
+  /** Events refused before sending, refused by the ingest, or not delivered. */
   failed: number;
   errors: string[];
 }
 
 /**
- * Makes an event a Convex value: `Date`s become ISO strings and `undefined` fields disappear,
- * so `ctx.scheduler` accepts it.
+ * Makes an event a Convex value: `Date`s become ISO strings, `bigint`s decimal strings (as
+ * `cleanProperties` sends them) and `undefined` fields disappear, so `ctx.scheduler` accepts it.
  */
-const toConvexValue = (event: MiraEvent): MiraEvent =>
-  JSON.parse(JSON.stringify(event)) as MiraEvent;
+const toConvexValue = (event: MiraEvent): unknown =>
+  JSON.parse(
+    JSON.stringify(event, (_key, value: unknown) =>
+      typeof value === "bigint" ? value.toString() : value,
+    ),
+  );
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+/** The `method` of whatever arrived, for the message about an unknown one. */
+const methodOf = (item: unknown): unknown =>
+  typeof item === "object" && item !== null ? Reflect.get(item, "method") : item;
+
+/** An event's input for the node client: without the fields only this package reads. */
+function inputOf<T extends { method: string; dedupeKey?: string }>(
+  item: T,
+): Omit<T, "method" | "dedupeKey"> {
+  const { method: _method, dedupeKey: _dedupeKey, ...input } = item;
+  return input;
+}
 
 export class MiraConvex<Events extends EventMap = EventMap> {
   /**
@@ -104,7 +126,10 @@ export class MiraConvex<Events extends EventMap = EventMap> {
     ctx: SchedulerCtx,
     input: TrackInput<Events, Name> & Dedupe,
   ): Promise<void> {
-    return this.schedule(ctx, [{ method: "track", ...(input as TrackInput & Dedupe) }]);
+    const { properties, ...rest } = input;
+    return this.schedule(ctx, [
+      { method: "track", ...rest, ...(isRecord(properties) ? { properties } : {}) },
+    ]);
   }
 
   identify(ctx: SchedulerCtx, input: IdentifyInput & Dedupe): Promise<void> {
@@ -128,18 +153,24 @@ export class MiraConvex<Events extends EventMap = EventMap> {
   async schedule(ctx: SchedulerCtx, events: MiraEvent[]): Promise<void> {
     if (!events.length) return;
     try {
-      await ctx.scheduler.runAfter(
+      // `runAfter`'s parameters are `never` so that Convex's own generic scheduler fits the type.
+      await Reflect.apply(ctx.scheduler.runAfter, ctx.scheduler, [
         0,
-        this.deliverFunction as never,
-        {
-          events: events.map(toConvexValue),
-        } as never,
-      );
+        this.deliverFunction,
+        { events: events.map(toConvexValue) },
+      ]);
     } catch (error) {
       // Analytics must never fail the mutation that records the real fact.
-      this.options.onError?.(
-        new MiraError("dropped", "could not schedule delivery", { cause: error }),
-      );
+      this.report(new MiraError("dropped", "could not schedule delivery", { cause: error }));
+    }
+  }
+
+  /** A throwing `onError` must not reach the mutation either: it would roll it back. */
+  private report(error: MiraError) {
+    try {
+      this.options.onError?.(error);
+    } catch {
+      // Swallowed on purpose.
     }
   }
 
@@ -156,7 +187,7 @@ export class MiraConvex<Events extends EventMap = EventMap> {
    * retry is always safe. Events for the person that arrive afterwards are refused for 30 days.
    */
   async deletePerson(userId: string, options?: DeletePersonOptions): Promise<PersonErasure> {
-    const mira = new Mira({ ...this.options, onError: (error) => this.options.onError?.(error) });
+    const mira = new Mira({ ...this.options, onError: (error) => this.report(error) });
     return mira.deletePerson(userId, options);
   }
 
@@ -168,7 +199,6 @@ export class MiraConvex<Events extends EventMap = EventMap> {
   async deliver(events: MiraEvent[]): Promise<DeliverResult> {
     const errors: string[] = [];
     const failedIds = new Set<string>();
-    let invalid = 0;
 
     const mira = new Mira({
       // Actions have a time limit; fewer retries keep them short.
@@ -178,40 +208,50 @@ export class MiraConvex<Events extends EventMap = EventMap> {
       onError: (error: MiraError) => {
         errors.push(error.message);
         for (const id of error.eventIds) failedIds.add(id);
-        this.options.onError?.(error);
+        this.report(error);
       },
     });
     if (errors.length) return { sent: 0, failed: events.length, errors };
 
+    // Every event gets its id here, so each outcome the client reports names its event.
+    const ids: string[] = [];
+    let unknown = 0;
     for (const item of events) {
-      const before = errors.length;
+      const given: unknown = item?.eventId;
       const eventId =
-        item.eventId ?? (item.dedupeKey ? await eventIdFor(item.dedupeKey) : undefined);
-      const { method, dedupeKey: _, ...input } = item as MiraEvent & { method: unknown };
-      switch (method) {
+        typeof given === "string"
+          ? given
+          : typeof item?.dedupeKey === "string" && item.dedupeKey
+            ? await eventIdFor(item.dedupeKey)
+            : uuidv7();
+      ids.push(eventId.toLowerCase());
+      switch (item?.method) {
         case "track":
-          mira.track({ ...(input as TrackInput), eventId });
+          mira.track({ ...inputOf(item), eventId });
           break;
         case "identify":
-          mira.identify({ ...(input as IdentifyInput), eventId });
+          mira.identify({ ...inputOf(item), eventId });
           break;
         case "group":
-          mira.group({ ...(input as GroupInput), eventId });
+          mira.group({ ...inputOf(item), eventId });
           break;
         case "revenue":
-          mira.revenue({ ...(input as RevenueInput), eventId });
+          mira.revenue({ ...inputOf(item), eventId });
           break;
         case "touchpoint":
-          mira.touchpoint({ ...(input as TouchpointInput), eventId });
+          mira.touchpoint({ ...inputOf(item), eventId });
           break;
         default:
-          errors.push(`MIRA FIVE: unknown method: ${String(method)}`);
+          // Scheduled arguments are `v.any()`: anything may arrive.
+          unknown += 1;
+          errors.push(`MIRA FIVE: unknown method: ${String(methodOf(item))}`);
       }
-      if (errors.length > before) invalid += 1;
     }
 
     await mira.shutdown();
-    const failed = invalid + failedIds.size;
-    return { sent: Math.max(0, events.length - failed), failed, errors };
+    const failed = unknown + ids.filter((id) => failedIds.has(id)).length;
+    // A disabled client checks its input and sends nothing.
+    const sent = this.options.enabled === false ? 0 : Math.max(0, events.length - failed);
+    return { sent, failed, errors };
   }
 }
