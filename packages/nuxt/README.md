@@ -100,27 +100,59 @@ each request's copy of the runtime config, so no page carries it and the browser
 
 ## For AI coding assistants
 
-Rules for integrating MIRA FIVE correctly. They hold for every MIRA FIVE SDK.
+How to add MIRA FIVE to a Nuxt app with this version of `@mirafive/nuxt`: the setup in order, then
+the rules that hold for every MIRA FIVE SDK. Every option and the full API are in this package's
+`README.md`.
 
-- **Keys:** the public key (`mira_pk_…`) goes in browser and app code. The secret key (`mira_sk_…`)
-  goes only into the server's environment (`MIRAFIVE_SECRET_KEY`), never into client code, a
-  `NEXT_PUBLIC_`/`VITE_`/`PUBLIC_` variable or a repository. The SDKs refuse the wrong key.
+**Setup, in this order**
+
+1. **Install:** `npx nuxi module add @mirafive/nuxt`, or install the package with the project's
+   own package manager and add `"@mirafive/nuxt"` to `modules` in `nuxt.config.ts`. It needs
+   Nuxt 3.13 or later (also Nuxt 4).
+2. **Keys:** the public key (`mira_pk_…`) goes into `.env` as `NUXT_PUBLIC_MIRAFIVE_KEY`. The
+   secret key (`mira_sk_…`) is `NUXT_MIRAFIVE_SECRET_KEY` (`MIRAFIVE_SECRET_KEY` works too) in the
+   server's environment, and the person puts it there: never ask for it in a conversation, and
+   never write it into `nuxt.config.ts`, `runtimeConfig.public` or the repository. The build stops
+   when the public key is a secret key. A host that MIRA FIVE's setup names is
+   `NUXT_PUBLIC_MIRAFIVE_HOST`, for the browser and the server; without one the default is right.
+   The module sends from `nuxt dev` too; leave the public key out of the local `.env` to keep
+   local visits out of the numbers.
+3. **Browser:** the module line is all there is: page views, route changes, engagement, outbound
+   clicks, downloads and form submits are sent from then on; write no code for them.
+4. **Consent:** keep the default `consent: "auto"`. The SDK follows the site's consent banner
+   (Usercentrics, Cookiebot, consentmanager, CCM19, Borlabs, any TCF 2.2 CMP, Google Consent
+   Mode). Without consent it stores nothing on the device and still counts, so never load or gate
+   it behind consent yourself. Call `useMira().consent({ analytics, marketing })` only for a
+   banner the site built itself.
+5. **Identify:** in a component that knows the signed-in user, pass getters (auto-imported):
+   `useIdentify(() => user.value?.id, () => ({ plan: user.value?.plan }))`. It identifies on
+   sign-in and resets on sign-out. The id is the app's own user id, never an email; email, name
+   and phone go into the traits, which MIRA FIVE encrypts at rest.
+6. **Events:** `useMira().track("signup_started", { plan: "pro" })` for what a person does in the
+   browser; `useTrackOnMount("pricing_viewed")` for a view. A result that must count exactly once
+   (a sign-up, a lead, an order) is sent from the server, step 7. Which events count as
+   conversions is set in MIRA FIVE, not in code.
+7. **Server:** `useServerMira(event)` in a Nitro route (`server/api/*.ts`); it sends after the
+   response. `eventIdFor` and `MiraError` are auto-imported there too. Revenue comes only from
+   here: `useServerMira(event).revenue({ userId, anonymousId, amount: 1999, currency: "EUR",
+   entryId: "stripe:in_123", eventId: await eventIdFor("order:123:paid") })`.
+8. **Check:** `await useServerMira(event).checkConnection()` in a server route answers
+   `{ key: "secret" }` or throws a `MiraError` that says what to fix; it sends no event. In the
+   browser, `mirafive: { debug: true }` in `nuxt.config.ts` logs what was dropped and why, and
+   every batch is a `POST` to `/v1/batch` that answers 202. MIRA FIVE then shows the source
+   receiving: Sources in the dashboard, or `get_source_health` through MIRA FIVE's MCP server.
+
+**Rules**
+
 - **Money** is sent only from the server: integer minor units plus an ISO 4217 currency
   (`amount: 1999, currency: "EUR"` is 19.99 EUR), never floats.
 - **Count once:** give money an `entryId` from the payment provider (`stripe:in_123`), so the
   Stripe connector and retries do not double it. Give business events a stable id:
   `eventId: await eventIdFor("order:123:paid")`. The same key gives the same id in every SDK.
-- **Personal data** never goes into event names or properties. Use your own user id (not an email)
-  for `identify`; put email, name and phone in its traits, which MIRA FIVE encrypts at rest.
-- **Consent:** keep `consent: "auto"`; it follows the site's consent banner (Usercentrics,
-  Cookiebot, consentmanager, CCM19, Borlabs, any TCF 2.2 CMP, Google Consent Mode). Call
-  `consent()` only for a custom banner. Do not gate the SDK behind consent yourself: without
-  consent it is cookieless and still counts.
+- **Personal data** never goes into event names or properties.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
-  own. Do not `await` or `try` them. Call `flush()`/`shutdown()` only at the end of a script or a
-  serverless function.
-- **Nuxt:** configure the public key in `mirafive.key` or `NUXT_PUBLIC_MIRAFIVE_KEY`, the secret
-  key only in `NUXT_MIRAFIVE_SECRET_KEY`. Use the auto-imports (`useMira`, `useServerMira(event)`)
-  instead of creating clients.
-- **Server events and visitors:** pass the browser's `mira.anonymousId` to your server and set it
+  own. Do not `await` or `try` them.
+- **Nuxt:** use the auto-imports (`useMira`, `useServerMira(event)`) instead of creating clients;
+  `useServerMira` only in server code.
+- **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

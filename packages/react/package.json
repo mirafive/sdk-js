@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/react",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "MIRA FIVE for React: a provider and hooks (useMira, useIdentify, useTrackOnMount) over @mirafive/web. SSR-safe, StrictMode-safe, no dependencies beyond MIRA FIVE's own.",
   "keywords": [
     "analytics",
@@ -23,7 +23,8 @@
     "directory": "packages/react"
   },
   "files": [
-    "dist"
+    "dist",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,

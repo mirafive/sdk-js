@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/convex",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "MIRA FIVE for Convex: track events and revenue from mutations; they are delivered by an internal action only after the transaction commits. No dependency on convex.",
   "keywords": [
     "analytics",
@@ -22,7 +22,8 @@
     "directory": "packages/convex"
   },
   "files": [
-    "dist"
+    "dist",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,

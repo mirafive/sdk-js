@@ -19,6 +19,7 @@
     "check": "bun run format:check && bun run build && bun run lint && bun run typecheck && bun run test && bun run verify",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
+    "guide": "bun scripts/agent-guide.ts",
     "lint": "oxlint --deny-warnings",
     "release:plan": "bun scripts/release.ts",
     "test": "bun test ./scripts && bun --filter './packages/*' test",

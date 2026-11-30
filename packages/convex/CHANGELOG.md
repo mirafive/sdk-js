@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.1
+
+### Added
+
+- The package ships `AGENT_GUIDE.md`: the setup in order and the rules for AI coding assistants,
+  for an agent that installs `@mirafive/convex` in a project. The README's "For AI coding assistants"
+  section is the same text.
+
 ## 2.4.0
 
 ### Added

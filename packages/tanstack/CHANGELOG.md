@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1 — 2026-11-30
+
+### Added
+
+- The package ships `AGENT_GUIDE.md`: the setup in order and the rules for AI coding assistants,
+  for an agent that installs `@mirafive/tanstack` in a project. The README's "For AI coding assistants"
+  section is the same text.
+
 ## 2.2.0 — 2026-11-30
 
 ### Added

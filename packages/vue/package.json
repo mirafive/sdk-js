@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/vue",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "MIRA FIVE for Vue 3: a plugin, useMira(), useIdentify() and useTrackOnMount() over @mirafive/web. SSR-safe, no dependencies beyond MIRA FIVE's own.",
   "keywords": [
     "analytics",
@@ -24,7 +24,8 @@
     "directory": "packages/vue"
   },
   "files": [
-    "dist"
+    "dist",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,

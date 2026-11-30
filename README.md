@@ -38,8 +38,9 @@ bun run check
 3. `lint`: oxlint with type information; a warning fails it.
 4. `typecheck`: the root scripts and every package, from one strict `tsconfig.base.json`.
 5. `test`: the root tests (release planning, and the repository's consistency: VERSION constants,
-   workspace ranges, package metadata, licenses), then each package's own tests, protocol's
-   conformance fixtures among them.
+   workspace ranges, package metadata, licenses, and that each README's agent section equals the
+   package's `AGENT_GUIDE.md`), then each package's own tests, protocol's conformance fixtures
+   among them.
 6. `verify`: packs every package with `bun pm pack`, installs each into a fresh app with npm
    together with the workspace packages it depends on, type-checks every entry under `bundler`
    and `nodenext` resolution, checks every import is declared and loads the entries in Node.
@@ -53,8 +54,8 @@ build takes a few seconds, so a task cache would not earn its configuration.
 ## Layout
 
 ```
-packages/<name>/       one npm package: src/, build.ts, README.md, CHANGELOG.md, LICENSE
-scripts/               build-package.ts, verify-package.ts, release.ts and their tests
+packages/<name>/       one npm package: src/, build.ts, README.md, AGENT_GUIDE.md, CHANGELOG.md, LICENSE
+scripts/               build-package.ts, verify-package.ts, release.ts, agent-guide.ts and their tests
 tsconfig.base.json     the compiler options every package extends
 .oxlintrc.json         lint rules, and the baseline of findings from before the monorepo
 .github/workflows/     ci.yml and release.yml

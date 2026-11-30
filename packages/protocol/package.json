@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/protocol",
-  "version": "2.8.1",
+  "version": "2.8.2",
   "description": "The MIRA FIVE wire format: event and batch types, limits, eventIdFor and the helpers every MIRA FIVE SDK shares. No dependencies.",
   "keywords": [
     "analytics",
@@ -27,7 +27,8 @@
   "files": [
     "dist",
     "fixtures",
-    "schema"
+    "schema",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,

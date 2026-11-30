@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/nuxt",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "MIRA FIVE for Nuxt: one module line for consent-aware analytics, auto-imported useMira(), useTrackOnMount() and useServerMira(event), events sent after the response. No dependencies beyond MIRA FIVE's own.",
   "keywords": [
     "analytics",
@@ -25,7 +25,8 @@
     "directory": "packages/nuxt"
   },
   "files": [
-    "dist"
+    "dist",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,

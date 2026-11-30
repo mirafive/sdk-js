@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/astro",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "MIRA FIVE for Astro: one integration line puts consent-aware analytics on every page, bundled by Astro, with view transitions and a shared client for your scripts.",
   "keywords": [
     "analytics",
@@ -24,7 +24,8 @@
     "directory": "packages/astro"
   },
   "files": [
-    "dist"
+    "dist",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,
