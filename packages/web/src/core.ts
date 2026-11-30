@@ -1,6 +1,7 @@
 import {
-  cleanExternalIds,
+  cleanKnownExternalIds,
   cleanProperties,
+  cutText,
   DEFAULT_HOST,
   keyKind,
   LIMITS,
@@ -135,6 +136,12 @@ export interface Mira<Events extends EventMap = EventMap> {
   setLocation(location: LocationInput | null): void;
   reset(): void;
   flush(): Promise<void>;
+  /**
+   * Ends this instance, for an app that unmounts it: what is waiting is sent as on a page hide,
+   * then its listeners, timers, banner subscription and history patch are removed and a recording
+   * stops. Every call after it is ignored.
+   */
+  destroy(): void;
   /** The consent the SDK currently works with (after Global Privacy Control). */
   readonly status: ConsentStatus;
   /**
@@ -185,9 +192,14 @@ export interface Parts {
  *  already carries their consent instead of a T0 pageview plus a `$consent_changed`. */
 const CONSENT_WAIT_MS = 1_000;
 
-/** User and group ids: strings or numbers from the host page, at most 200 characters on the wire. */
-const idOf = (value: unknown) =>
-  typeof value === "string" || typeof value === "number" ? String(value).slice(0, 200) : "";
+/**
+ * User and group ids: strings or numbers from the host page. One over 200 characters is refused,
+ * never cut: a shorter id is someone else's.
+ */
+const idOf = (value: unknown) => {
+  const id = typeof value === "string" || typeof value === "number" ? String(value) : "";
+  return id.length > LIMITS.idLength ? "" : id;
+};
 const PERSIST_DELAY_MS = 500;
 /** About 1 km, as the ingest keeps it (docs/data-collection.md, 2. Location). */
 const twoDecimals = (degrees: number) => Math.round(degrees * 100) / 100;
@@ -205,8 +217,17 @@ export function createCore<Events extends EventMap = EventMap>(
 ): Mira<Events> {
   const { now = () => new Date(), replay: replayFactory, signals: signalsFactory, capture } = parts;
   let started = false;
+  /** Destroyed: every call is ignored from now on. */
+  let ended = false;
   let debug = false;
+  /** Calls before `init`, replayed when it starts; capped, for a page that never calls it. */
   const early: (() => void)[] = [];
+  /** Removes every listener the instance added, on `destroy()`. */
+  const life = new AbortController();
+  const { signal } = life;
+  let leave: (() => void) | undefined;
+  let stopNavigation: (() => void) | undefined;
+  let firstConsentTimer: ReturnType<typeof setTimeout> | undefined;
   let transport: Transport | undefined;
   let replay: ReplayControl | undefined;
   let signals: Signals | undefined;
@@ -250,8 +271,9 @@ export function createCore<Events extends EventMap = EventMap>(
     <A extends unknown[]>(name: string, action: (...args: A) => void) =>
     (...args: A) => {
       try {
+        if (ended) return;
         if (!started && name !== "init" && name !== "consent") {
-          early.push(() => action(...args));
+          if (early.length < 1_000) early.push(() => action(...args));
           return;
         }
         action(...args);
@@ -422,7 +444,7 @@ export function createCore<Events extends EventMap = EventMap>(
     // Events a previous page could not deliver (stored only because consent was given then).
     try {
       const saved: unknown = JSON.parse(store.get(KEYS.queue) ?? "[]");
-      if (Array.isArray(saved)) transport?.restore(saved as QueuedEvent[]);
+      if (Array.isArray(saved)) transport?.restore(saved);
     } catch {
       store.set(KEYS.queue, undefined);
     }
@@ -477,8 +499,8 @@ export function createCore<Events extends EventMap = EventMap>(
       host.removeEventListener("load", retry);
       stopWiring = undefined;
     };
-    host.document.addEventListener("DOMContentLoaded", retry);
-    host.addEventListener("load", retry);
+    host.document.addEventListener("DOMContentLoaded", retry, { signal });
+    host.addEventListener("load", retry, { signal });
   }
 
   function announceId() {
@@ -501,7 +523,7 @@ export function createCore<Events extends EventMap = EventMap>(
       shopifyParts = loaded;
       if (!live) return;
       wireWhenShopifyComes();
-      stop = loaded.follow(host, (next) => applyConsent(next), adapters, followBanners);
+      stop = loaded.follow(host, onConsent, adapters, followBanners);
     };
     if (shopifyParts) begin(shopifyParts);
     else if (typeof parts.shopify === "function") {
@@ -516,15 +538,24 @@ export function createCore<Events extends EventMap = EventMap>(
     };
   }
 
+  /** A banner's answer, often from inside the banner's own code: nothing may throw back into it. */
+  function onConsent(next: ConsentStatus) {
+    try {
+      applyConsent(next);
+    } catch (error) {
+      warn("consent failed", error);
+    }
+  }
+
   function followConsent(choice: "auto" | "shopify" | ConsentChoice) {
     stopAuto?.();
     stopAuto = undefined;
     if (choice === "auto") {
-      stopAuto = followBanners(host, (next) => applyConsent(next), adapters);
+      stopAuto = followBanners(host, onConsent, adapters);
     } else if (choice === "shopify") {
       stopAuto = startShopify();
     } else {
-      applyConsent(fromChoice(choice));
+      onConsent(fromChoice(choice));
     }
   }
 
@@ -572,6 +603,7 @@ export function createCore<Events extends EventMap = EventMap>(
     signals = on("signals")
       ? signalsFactory?.({
           host,
+          signal,
           analytics,
           track: (name, properties, url) =>
             enqueue("track", name, { properties }, url ? { ...pageNow(), url } : undefined),
@@ -593,7 +625,7 @@ export function createCore<Events extends EventMap = EventMap>(
 
     // Page hide is the last moment we can send. `pagehide` covers bfcache and Safari, where
     // `visibilitychange` is not always fired on unload.
-    const leave = (left?: unknown) => {
+    const hide = (left?: unknown) => {
       // Signals first: what the page leaves behind (a form, a slow page) goes with the beacon.
       signals?.hide(left);
       reportEngagement(true);
@@ -601,31 +633,37 @@ export function createCore<Events extends EventMap = EventMap>(
       persistNow();
       replay?.hide();
     };
-    host.document.addEventListener("visibilitychange", () => {
-      if (host.document.visibilityState === "hidden") leave();
-    });
-    host.addEventListener("pagehide", leave);
-    host.addEventListener("pageshow", (event) =>
-      replay?.shown((event as PageTransitionEvent).persisted),
+    leave = hide;
+    host.document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (host.document.visibilityState === "hidden") hide();
+      },
+      { signal },
     );
+    host.addEventListener("pagehide", hide, { signal });
+    host.addEventListener("pageshow", (event) => replay?.shown(event.persisted), {
+      signal,
+    });
 
     const begin = () => {
       // Before the replayed calls, so a queued `page()` already counts its engaged time.
-      if (capture && on("engagement")) engagement = capture.engagement(host);
+      if (capture && on("engagement")) engagement = capture.engagement(host, signal);
       capture?.interactions(
         host,
         { outbound: on("outbound"), downloads: on("downloads"), forms: on("forms") },
         (name, properties) => enqueue("track", name, { properties: cleanProperties(properties) }),
+        signal,
       );
       for (const call of early.splice(0)) call();
-      if (capture && on("spa")) capture.navigation(host, autoPage);
+      if (capture && on("spa")) stopNavigation = capture.navigation(host, autoPage);
       if (!on("pageviews")) return;
       // In auto mode, the first pageview waits briefly for the CMP's answer.
       if (stopAuto && status.analytics === "unknown") {
-        const timer = setTimeout(() => onFirstConsent?.(), CONSENT_WAIT_MS);
+        firstConsentTimer = setTimeout(() => onFirstConsent?.(), CONSENT_WAIT_MS);
         onFirstConsent = () => {
           onFirstConsent = undefined;
-          clearTimeout(timer);
+          clearTimeout(firstConsentTimer);
           autoPage();
         };
       } else {
@@ -636,7 +674,7 @@ export function createCore<Events extends EventMap = EventMap>(
     followConsent(choice);
 
     // A prerendered page may never be seen. Nothing is captured or sent until it is activated.
-    if ((host.document as Document & { prerendering?: boolean }).prerendering) {
+    if (Reflect.get(host.document, "prerendering")) {
       transport.pause();
       host.document.addEventListener(
         "prerenderingchange",
@@ -644,7 +682,7 @@ export function createCore<Events extends EventMap = EventMap>(
           transport?.resume();
           begin();
         },
-        { once: true },
+        { once: true, signal },
       );
     } else {
       begin();
@@ -655,10 +693,10 @@ export function createCore<Events extends EventMap = EventMap>(
     init: guard("init", start),
     page: guard("page", (properties?: Record<string, unknown>) => capturePage(properties)),
     track: guard("track", (name: unknown, properties?: Record<string, unknown>) => {
-      if (typeof name !== "string" || !name || name.startsWith("$")) {
+      if (typeof name !== "string" || !name || name.startsWith("$") || /\p{Cc}/u.test(name)) {
         return warn(`invalid event name "${String(name)}" (names starting with $ are reserved)`);
       }
-      enqueue("track", name.slice(0, LIMITS.nameLength), {
+      enqueue("track", cutText(name, LIMITS.nameLength), {
         properties: cleanProperties(properties),
       });
     }),
@@ -679,8 +717,12 @@ export function createCore<Events extends EventMap = EventMap>(
       if (typeof input.answer === "string" && input.answer.trim()) {
         fields.answer = input.answer.trim().slice(0, 500);
       }
+      // The touchpoint's own fields count towards the 64 properties, so they always fit.
       enqueue("track", "$touchpoint", {
-        properties: { ...cleanProperties(input.properties), ...fields },
+        properties: {
+          ...cleanProperties(input.properties, LIMITS.propertyKeys - Object.keys(fields).length),
+          ...fields,
+        },
       });
     }),
     // Ids are typed `unknown` here because script-tag callers may pass numbers.
@@ -692,7 +734,7 @@ export function createCore<Events extends EventMap = EventMap>(
         userId = value;
         store.set(KEYS.userId, userId);
         const identify: Partial<WireEvent> = { traits: cleanProperties(traits) };
-        const externalIds = cleanExternalIds(settings?.externalIds);
+        const externalIds = cleanKnownExternalIds(settings?.externalIds);
         if (externalIds) identify.external_ids = externalIds;
         if (analytics()) enqueue("identify", "$identify", identify);
         else pendingIdentify = identify;
@@ -763,6 +805,34 @@ export function createCore<Events extends EventMap = EventMap>(
       } catch {
         return Promise.resolve();
       }
+    },
+    destroy: () => {
+      if (ended) return;
+      try {
+        leave?.();
+      } catch (error) {
+        warn("destroy failed", error);
+      }
+      ended = true;
+      early.length = 0;
+      onFirstConsent = undefined;
+      clearTimeout(firstConsentTimer);
+      clearTimeout(persistTimer);
+      life.abort();
+      for (const stop of [
+        stopAuto,
+        stopWiring,
+        stopNavigation,
+        () => transport?.pause(),
+        () => replay?.stop(),
+      ]) {
+        try {
+          stop?.();
+        } catch {
+          // Stopping one part must not keep the others running.
+        }
+      }
+      transport = undefined;
     },
     get status() {
       return { ...status };

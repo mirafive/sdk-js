@@ -63,8 +63,8 @@ export interface FakeHost {
   hintCalls: () => number;
   /** When true, `sendBeacon` refuses like a browser with a full beacon quota. */
   refuseBeacons: boolean;
-  /** Status codes the fake ingest answers with, in order; then 202. */
-  responses: (number | "network")[];
+  /** Status codes or whole answers the fake ingest answers with, in order; then 202. */
+  responses: (number | "network" | Response)[];
   /** The body of the fake ingest's answer to a request (default: every event accepted). */
   answer?: (request: SentRequest) => unknown;
   navigate(url: string): void;
@@ -113,7 +113,7 @@ export function fakeHost(
   let reads = 0;
   const requests: SentRequest[] = [];
   const beacons: SentRequest[] = [];
-  const responses: (number | "network")[] = [];
+  const responses: (number | "network" | Response)[] = [];
   let hintCalls = 0;
   const scripts: FakeScript[] = [];
   const location = { href: options.url ?? "https://shop.example/landing?utm_source=news" };
@@ -155,6 +155,7 @@ export function fakeHost(
     requests.push(request);
     const next = responses.shift() ?? 202;
     if (next === "network") throw new TypeError("Failed to fetch");
+    if (next instanceof Response) return next;
     const answer = fake.answer?.(request) ?? {
       accepted: body.events.length || 1,
       duplicates: 0,

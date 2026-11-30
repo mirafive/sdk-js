@@ -7,6 +7,7 @@
  * each tab names itself (`tab`, a random id kept in the tab's record) and numbers its chunks from
  * 0. A tab whose record was copied from another live tab (`control.ts`, `LIVE_KEY`) gets a new id.
  */
+import { field, isRecord } from "../field";
 import { isTabId, readReplayAnswer, REPLAY_LIMITS, type ReplayAnswer } from "@mirafive/protocol";
 
 import { LIVE_KEY, REPLAY_KEY, type ReplayEnvironment, type ReplaySession } from "./control";
@@ -34,8 +35,8 @@ export function newTabId(): string {
 export function readEntry(raw: string | null | undefined, now: number): ReplayEntry | undefined {
   try {
     const value: unknown = JSON.parse(raw ?? "null");
-    if (typeof value !== "object" || value === null) return undefined;
-    const { answer, tab, seq, at } = value as Record<string, unknown>;
+    if (!isRecord(value)) return undefined;
+    const { answer, tab, seq, at } = value;
     const read = readReplayAnswer({ replay: answer });
     if (!read || typeof seq !== "number" || !Number.isInteger(seq) || typeof at !== "number") {
       return undefined;
@@ -218,7 +219,7 @@ export function replaySession(environment: ReplayEnvironment, start: StartRecord
     },
     answer(body) {
       if (!granted) return;
-      const accepted = (body as { accepted?: unknown } | null)?.accepted;
+      const accepted = field(body, "accepted");
       // A retry the server had seen already says nothing new.
       if (typeof accepted !== "number" || accepted <= 0) return;
       const replay = readReplayAnswer(body);
@@ -266,6 +267,7 @@ export function replaySession(environment: ReplayEnvironment, start: StartRecord
       take(undefined);
     },
     hide: () => recorder?.hide(),
+    stop: () => stop(true),
     shown(persisted) {
       if (!persisted || !entry) return;
       // Back from the back-forward cache: this document records in the tab again, after what the

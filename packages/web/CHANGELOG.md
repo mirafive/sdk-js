@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.6.0
+
+### Added
+
+- `mira.destroy()`: ends an instance for an app that unmounts it. What is waiting is sent as on a
+  page hide, then its listeners, timers, banner subscription and history patch are removed, a
+  recording stops (sending what it has) and the behavior signals detector removes its page
+  listeners. Every call after it is ignored.
+
+### Changed
+
+- Requires `@mirafive/protocol` 2.7.0.
+- `createMira` outside a browser (server rendering) returns the client that does nothing
+  (`createNoopMira`), instead of an instance that failed on its first call.
+- `identify` and `group` refuse an id over 200 characters instead of cutting it: a shorter id is
+  someone else's.
+- `mira.js` is about 8.8 kB gzip (was 8.5 kB), for the fixes below and `destroy()`.
+
+### Fixed
+
+- `survey()` keeps its own fields within the 64 properties, so the ingest never rejects it for too
+  many properties.
+- The context stays within the ingest's limits: the page URL and referrer are cut to 4096
+  characters, the title and client hints to 2048, the time zone to 64, and a screen or viewport
+  over 20 000 pixels (a page zoomed far out) is left out. Event names with control characters are
+  not sent. Strings are never cut inside a character.
+- `keepalive` and `sendBeacon` are measured in UTF-8 bytes, so a batch with umlauts or emoji no
+  longer goes over the browser's 64 KiB limit.
+- `Retry-After` as an HTTP date is honoured; any wait is capped at 5 minutes.
+- Calls before `init` are kept up to 1000, and dropped when the instance is destroyed.
+- A consent banner callback (Consent Mode's `dataLayer.push`, a TCF or consentmanager event) can
+  no longer throw into the banner's or Google's code when its data is malformed.
+
 ## 2.5.0 — 2026-11-28
 
 ### Changed

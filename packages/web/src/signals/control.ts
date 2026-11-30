@@ -3,6 +3,7 @@
  * `signals` field (the project detects them), it loads the detector file, which does everything
  * else (`detector.ts`), and hands it every answer and every page hide from then on.
  */
+import { field } from "../field";
 import type { Host } from "../consent/types";
 
 /** What the detector needs from the page's SDK instance. */
@@ -12,6 +13,8 @@ export interface SignalsEnvironment {
   analytics(): boolean;
   /** Sends a signal as a `track` event; `url`: the page it happened on, if not the current one. */
   track(name: string, properties: Record<string, string | number>, url?: string): void;
+  /** Aborted when the instance is destroyed: the detector's page listeners go with it. */
+  signal?: AbortSignal;
 }
 
 export interface Signals {
@@ -35,7 +38,7 @@ export const signalsControl =
         full
           ? full.answer(body)
           : (loading ||=
-              (body as { signals?: unknown } | null)?.signals &&
+              field(body, "signals") &&
               load().then(
                 (create) => (full = create(environment)).answer(body),
                 () => {},

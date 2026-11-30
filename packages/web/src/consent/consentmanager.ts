@@ -39,6 +39,9 @@ export function fromCmpData(data: CmpData): ConsentStatus {
   };
 }
 
+const isCmpApi = (value: unknown): value is CmpApi => typeof value === "function";
+const isCmpData = (value: unknown): value is CmpData => typeof value === "object" && value !== null;
+
 /** consentmanager is on the page: its API (or the stub that queues calls for it). */
 export const detectConsentmanager = (host: Host) => typeof host.__cmp === "function";
 
@@ -46,10 +49,16 @@ export const consentmanager: ConsentAdapter = {
   name: "consentmanager",
   detect: detectConsentmanager,
   subscribe(host, emit) {
-    const api = host.__cmp as CmpApi;
+    const api = host.__cmp;
+    if (!isCmpApi(api)) return () => {};
+    // Also runs inside the CMP's event: nothing may throw back into it.
     const read = () => {
-      const data = api("getCMPData") as CmpData | undefined;
-      if (data && typeof data === "object") emit(fromCmpData(data));
+      try {
+        const data = api("getCMPData");
+        if (isCmpData(data)) emit(fromCmpData(data));
+      } catch {
+        // A CMP still loading or malformed data: the consent stays what it was.
+      }
     };
     read();
     api("addEventListener", ["consent", read, false], null);

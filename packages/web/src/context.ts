@@ -1,4 +1,4 @@
-import type { EventContext } from "@mirafive/protocol";
+import { cutText, LIMITS, type EventContext } from "@mirafive/protocol";
 
 import type { Host } from "./consent/types";
 import { VERSION } from "./version";
@@ -34,6 +34,13 @@ const MAX_LANGUAGES = 10;
 const MAX_LOCALE = 35;
 const MAX_DENSITY = 10;
 
+/** Text within a limit of the ingest, or nothing: one value over it would cost the whole event. */
+const text = (value: unknown, max: number = LIMITS.stringLength) =>
+  typeof value === "string" && value ? cutText(value, max) : undefined;
+/** Browsers report whole pixels; a page zoomed far out can report more than the ingest's 20 000. */
+const size = (value: number | undefined) =>
+  value !== undefined && value <= 20_000 ? value : undefined;
+
 /**
  * Reads the client hints once. Call it only with analytics consent: it is a device read. Chromium
  * only; other browsers resolve to `undefined`. Never rejects.
@@ -60,9 +67,9 @@ export async function readClientHints(host: Host): Promise<ClientHints | undefin
 export function buildContext(host: Host, page: PageInfo, device?: DeviceExtras): EventContext {
   const context: EventContext = {
     page: {
-      url: page.url,
-      referrer: page.referrer || undefined,
-      title: (page.title ?? host.document.title) || undefined,
+      url: cutText(page.url, LIMITS.urlLength),
+      referrer: text(page.referrer, LIMITS.urlLength),
+      title: text(page.title ?? host.document.title),
     },
     library: LIBRARY,
   };
@@ -73,23 +80,25 @@ export function buildContext(host: Host, page: PageInfo, device?: DeviceExtras):
 
   const density = host.devicePixelRatio;
   context.screen = {
-    width: host.screen?.width,
-    height: host.screen?.height,
+    width: size(host.screen?.width),
+    height: size(host.screen?.height),
     density: density > 0 && density <= MAX_DENSITY ? density : undefined,
   };
-  context.viewport = { width: host.innerWidth, height: host.innerHeight };
+  context.viewport = { width: size(host.innerWidth), height: size(host.innerHeight) };
   const languages = navigator.languages;
   if (languages?.length) {
     context.languages = languages.slice(0, MAX_LANGUAGES).map((item) => item.slice(0, MAX_LOCALE));
   }
   try {
-    context.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    context.timezone = text(Intl.DateTimeFormat().resolvedOptions().timeZone, 64);
   } catch {
     // Very old engines without Intl time zones: the server falls back to IP geo.
   }
   const { hints, location } = device;
-  if (hints?.model) context.device = { model: hints.model };
-  if (hints?.platformVersion) context.os = { version: hints.platformVersion };
+  const model = text(hints?.model);
+  const version = text(hints?.platformVersion);
+  if (model) context.device = { model };
+  if (version) context.os = { version };
   if (location) context.location = location;
   return context;
 }

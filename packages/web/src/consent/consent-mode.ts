@@ -1,5 +1,6 @@
 import type { ConsentState } from "@mirafive/protocol";
 
+import { isRecord } from "../field";
 import type { ConsentAdapter, ConsentStatus, Host } from "./types";
 
 /**
@@ -22,12 +23,14 @@ interface Seen {
 
 /** `gtag('consent', 'default' | 'update', {...})`, as it lies in the layer. */
 const isCommand = (entry: unknown): entry is ArrayLike<unknown> =>
-  Boolean(entry) &&
-  typeof entry === "object" &&
-  (entry as ArrayLike<unknown>)[0] === "consent" &&
-  ((entry as ArrayLike<unknown>)[1] === "default" ||
-    (entry as ArrayLike<unknown>)[1] === "update") &&
-  Boolean((entry as ArrayLike<unknown>)[2]);
+  isRecord(entry) &&
+  entry[0] === "consent" &&
+  (entry[1] === "default" || entry[1] === "update") &&
+  Boolean(entry[2]);
+
+/** The page's `dataLayer`, whose `push` gtag and GTM call. */
+type Layer = unknown[] & { push: (...items: unknown[]) => number };
+const isLayer = (value: unknown): value is Layer => Array.isArray(value);
 
 export function fromDataLayer(entries: ArrayLike<unknown>): ConsentStatus | undefined {
   const seen: Record<string, Seen> = {};
@@ -35,7 +38,8 @@ export function fromDataLayer(entries: ArrayLike<unknown>): ConsentStatus | unde
   for (const entry of Array.from(entries)) {
     if (!isCommand(entry)) continue;
     const kind = entry[1];
-    const values = entry[2] as Record<string, unknown>;
+    const values = entry[2];
+    if (!isRecord(values)) continue;
     found = true;
     for (const [key, value] of Object.entries(values)) {
       if (value === "granted" || value === "denied") {
@@ -58,17 +62,23 @@ export function fromDataLayer(entries: ArrayLike<unknown>): ConsentStatus | unde
 
 /** The page's `dataLayer` holds a consent command (what `fromDataLayer` reads). */
 export const detectConsentMode = (host: Host) =>
-  Array.isArray(host.dataLayer) && (host.dataLayer as unknown[]).some(isCommand);
+  isLayer(host.dataLayer) && host.dataLayer.some(isCommand);
 
 export const consentMode: ConsentAdapter = {
   name: "consent-mode",
   fallback: true,
   detect: detectConsentMode,
   subscribe(host, emit) {
-    const layer = host.dataLayer as unknown[] & { push: (...items: unknown[]) => number };
+    const layer = host.dataLayer;
+    if (!isLayer(layer)) return () => {};
+    // Runs inside the page's own `dataLayer.push`: nothing may throw back into gtag or GTM.
     const report = () => {
-      const status = fromDataLayer(layer);
-      if (status) emit(status);
+      try {
+        const status = fromDataLayer(layer);
+        if (status) emit(status);
+      } catch {
+        // A malformed command: the consent stays what it was.
+      }
     };
     const original = layer.push;
     const wrapped = function (this: unknown, ...items: unknown[]) {

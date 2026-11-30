@@ -1,5 +1,5 @@
 import type { WireEvent } from "@mirafive/protocol";
-import { uuidv7 } from "@mirafive/protocol";
+import { retryAfterMs, uuidv7 } from "@mirafive/protocol";
 
 /** An event as the SDK queues it: id and timestamp are always set before it enters the queue. */
 export type QueuedEvent = WireEvent & { event_id: string; timestamp: string };
@@ -32,9 +32,19 @@ export const LIMITS = {
   maxAgeMs: 24 * 60 * 60 * 1000,
   maxBackoffMs: 5 * 60 * 1000,
   requestTimeoutMs: 10_000,
-  /** Browsers cap all in-flight keepalive and beacon bodies together at 64 kB. */
+  /** Browsers cap all in-flight keepalive and beacon bodies together at 64 KiB, in UTF-8 bytes. */
   keepaliveBytes: 60_000,
 } as const;
+
+/** An event a previous page stored: read back as data, so checked before it is queued again. */
+const isQueued = (event: unknown): event is QueuedEvent =>
+  typeof event === "object" &&
+  event !== null &&
+  typeof Reflect.get(event, "event_id") === "string" &&
+  typeof Reflect.get(event, "timestamp") === "string";
+
+/** A body's size as browsers count it for keepalive and beacons: UTF-8 bytes, not characters. */
+const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 type Outcome = "sent" | "drop" | "retry";
 
@@ -54,7 +64,7 @@ type Outcome = "sent" | "drop" | "retry";
 export interface Transport {
   enqueue(event: QueuedEvent): void;
   /** Adds events restored from storage, skipping any that are already queued. */
-  restore(events: QueuedEvent[]): void;
+  restore(events: readonly unknown[]): void;
   /** Sends everything now (respecting a pending backoff). Resolves when the queue is empty or a send failed. */
   flush(): Promise<void>;
   /**
@@ -133,7 +143,7 @@ export function createTransport(options: TransportOptions): Transport {
         headers: { "content-type": "application/json" },
         body: text,
         // `keepalive` lets the request finish when the page navigates away mid-send.
-        keepalive: text.length <= LIMITS.keepaliveBytes,
+        keepalive: bytes(text) <= LIMITS.keepaliveBytes,
         credentials: "omit",
         signal: AbortSignal.timeout?.(LIMITS.requestTimeoutMs),
       });
@@ -153,7 +163,10 @@ export function createTransport(options: TransportOptions): Transport {
         return "sent";
       }
       if (response.status === 429 || response.status === 408 || response.status >= 500) {
-        return backoff(Number(response.headers.get("retry-after")) * 1000 || 0);
+        // Seconds or an HTTP date, and never longer than the longest backoff.
+        return backoff(
+          Math.min(retryAfterMs(response.headers.get("retry-after")), LIMITS.maxBackoffMs),
+        );
       }
       options.onError?.(`batch dropped (${response.status})`);
       return "drop";
@@ -165,7 +178,7 @@ export function createTransport(options: TransportOptions): Transport {
   /** Hands one batch to `sendBeacon`; false when it is too large or the browser refused it. */
   function sendBeacon(batch: Batch): boolean {
     const text = body(batch);
-    if (text.length > LIMITS.keepaliveBytes) return false;
+    if (bytes(text) > LIMITS.keepaliveBytes) return false;
     try {
       return options.beacon?.(`${options.host}/v1/p`, text) === true;
     } catch {
@@ -174,7 +187,8 @@ export function createTransport(options: TransportOptions): Transport {
   }
 
   async function drain() {
-    while ((held || queue.length) && !paused) {
+    while (held || queue.length) {
+      if (paused) return;
       if (Date.now() < retryAt) {
         schedule(0);
         return;
@@ -219,7 +233,9 @@ export function createTransport(options: TransportOptions): Transport {
     },
     restore(events) {
       const known = new Set(pending().map((event) => event.event_id));
-      const fresh = events.filter((event) => event?.event_id && !known.has(event.event_id));
+      const fresh = events.filter(
+        (event): event is QueuedEvent => isQueued(event) && !known.has(event.event_id),
+      );
       if (!fresh.length) return;
       queue.unshift(...fresh);
       schedule(LIMITS.batchDelayMs);
@@ -246,6 +262,8 @@ export function createTransport(options: TransportOptions): Transport {
     },
     pause() {
       paused = true;
+      clearTimeout(timer);
+      timer = undefined;
     },
     resume() {
       paused = false;

@@ -8,6 +8,7 @@ import { defaultAdapters } from "./consent/auto";
 import { followShopify } from "./consent/shopify";
 import type { Host } from "./consent/types";
 import { createCore, type EventMap, type Mira, type MiraOptions } from "./core";
+import { createNoopMira } from "./noop";
 import type { ReplayFactory } from "./replay/control";
 import { shopifyStorefront } from "./shopify/storefront";
 import type { SignalsFactory } from "./signals/control";
@@ -32,13 +33,18 @@ export const CAPTURE = {
   navigation: watchNavigation,
 };
 
+/** The page's window, or nothing outside a browser (server rendering, workers). */
+const isPage = (value: unknown): value is Host =>
+  typeof value === "object" && value !== null && Reflect.get(value, "document") !== undefined;
+
 /**
  * Creates an SDK instance. Pass options to start it at once, or call `init` later; calls made
- * before `init` are kept and replayed. `host` is the window, injectable for tests.
+ * before `init` are kept and replayed. `host` is the window, injectable for tests. Outside a
+ * browser (server rendering) it is a client that does nothing.
  */
 export function createMira<Events extends EventMap = EventMap>(
   options?: MiraOptions,
-  host: Host = globalThis as unknown as Host,
+  host: unknown = globalThis,
   /** The time an event gets. */
   now?: () => Date,
   /** How the recorder file loads; none, and the instance never records. */
@@ -46,6 +52,7 @@ export function createMira<Events extends EventMap = EventMap>(
   /** How the signals detector loads; none, and the instance detects none. */
   signals?: SignalsFactory,
 ): Mira<Events> {
+  if (!isPage(host)) return createNoopMira<Events>();
   return createCore<Events>(options, host, {
     now,
     replay,

@@ -44,6 +44,7 @@ function fakeRecorder() {
       consent: (granted) => calls.push(`consent:${granted}`),
       reset: () => calls.push("reset"),
       hide: () => calls.push("hide"),
+      stop: () => calls.push("stop"),
       shown: (persisted) => calls.push(`shown:${persisted}`),
     };
     return handle;
@@ -253,7 +254,7 @@ describe("consent withdrawn during a visit", () => {
 
   test("every consent path withdraws: a CMP adapter and Shopify mode", async () => {
     // A CMP through `auto`.
-    let emit: (status: ConsentStatus) => void = () => {};
+    let emit: ((status: ConsentStatus) => void) | undefined;
     const cmp: ConsentAdapter = {
       name: "test-cmp",
       detect: () => true,
@@ -268,7 +269,7 @@ describe("consent withdrawn during a visit", () => {
     await viaCmp.mira.flush();
     await tick();
     expect(viaCmp.recorder.loads()).toBe(1);
-    emit({ analytics: "denied", marketing: "denied" });
+    emit?.({ analytics: "denied", marketing: "denied" });
     await tick();
     expect(withdrawals(viaCmp.fake)).toHaveLength(1);
 
@@ -309,27 +310,28 @@ test("pixel mode never records: it passes no recorder", async () => {
   expect(withdrawals(fake)).toHaveLength(0);
 });
 
-describe("the transport hands over the answer", () => {
-  const send = async (status: number, hook: (body: unknown) => void) => {
-    const fake = fakeHost();
-    fake.answer = recordedAnswer;
-    fake.responses.push(status);
-    const transport = createTransport({
-      host: HOST,
-      key: KEY,
-      fetch: fake.host.fetch,
-      onAnswer: hook,
-    });
-    transport.enqueue({
-      event_id: "019ac6a4-1c2b-7d3e-8f40-123456789abd",
-      type: "track",
-      event: "one",
-      timestamp: new Date().toISOString(),
-    });
-    await transport.flush();
-    return { fake, transport };
-  };
+/** One batch through a transport whose ingest answers `status`. */
+const send = async (status: number, hook: (body: unknown) => void) => {
+  const fake = fakeHost();
+  fake.answer = recordedAnswer;
+  fake.responses.push(status);
+  const transport = createTransport({
+    host: HOST,
+    key: KEY,
+    fetch: fake.host.fetch,
+    onAnswer: hook,
+  });
+  transport.enqueue({
+    event_id: "019ac6a4-1c2b-7d3e-8f40-123456789abd",
+    type: "track",
+    event: "one",
+    timestamp: new Date().toISOString(),
+  });
+  await transport.flush();
+  return { fake, transport };
+};
 
+describe("the transport hands over the answer", () => {
   test("of a 202, with its body", async () => {
     const seen: unknown[] = [];
     await send(202, (body) => seen.push(body));

@@ -91,7 +91,7 @@ const extensionOf = (name: string) => {
  * Engaged time counts while the document is visible and pauses while it is hidden. Scroll depth
  * is the deepest of 25 / 50 / 75 / 100 % the person reached on the current page.
  */
-export function watchEngagement(host: Host): Engagement {
+export function watchEngagement(host: Host, signal?: AbortSignal): Engagement {
   const document = host.document;
   const visible = () => document.visibilityState === "visible";
   let total = 0;
@@ -124,15 +124,19 @@ export function watchEngagement(host: Host): Engagement {
         }
       }, SCROLL_THROTTLE_MS);
     },
-    { passive: true },
+    { passive: true, signal },
   );
-  document.addEventListener("visibilitychange", () => {
-    if (visible()) since ??= Date.now();
-    else if (since !== undefined) {
-      total += Date.now() - since;
-      since = undefined;
-    }
-  });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (visible()) since ??= Date.now();
+      else if (since !== undefined) {
+        total += Date.now() - since;
+        since = undefined;
+      }
+    },
+    { signal },
+  );
   restart();
 
   return {
@@ -157,9 +161,10 @@ export function watchInteractions(
   host: Host,
   flags: { outbound: boolean; downloads: boolean; forms: boolean },
   emit: Emit,
+  signal?: AbortSignal,
 ): void {
   const document = host.document;
-  const options = { capture: true, passive: true };
+  const options = { capture: true, passive: true, signal };
 
   const onClick = (event: Event) => {
     try {

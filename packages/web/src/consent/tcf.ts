@@ -54,6 +54,8 @@ export function fromTcData(data: TcData): ConsentStatus | undefined {
   return fromPurposes(data.purpose?.consents ?? {});
 }
 
+const isTcfApi = (value: unknown): value is TcfApi => typeof value === "function";
+
 /** A TCF v2.2 CMP is on the page: its API (or the stub that queues calls for it). */
 export const detectTcf = (host: Host) => typeof host.__tcfapi === "function";
 
@@ -61,13 +63,19 @@ export const tcf: ConsentAdapter = {
   name: "tcf",
   detect: detectTcf,
   subscribe(host, emit) {
-    const api = host.__tcfapi as TcfApi;
+    const api = host.__tcfapi;
+    if (!isTcfApi(api)) return () => {};
     let listenerId: number | undefined;
     api("addEventListener", 2, (data, success) => {
-      if (!success || !data) return;
-      listenerId = data.listenerId ?? listenerId;
-      const status = fromTcData(data);
-      if (status) emit(status);
+      // Runs inside the CMP: nothing may throw back into it.
+      try {
+        if (!success || !data) return;
+        listenerId = data.listenerId ?? listenerId;
+        const status = fromTcData(data);
+        if (status) emit(status);
+      } catch {
+        // Malformed data: the consent stays what it was.
+      }
     });
     return () => {
       if (listenerId !== undefined) api("removeEventListener", 2, () => {}, listenerId);

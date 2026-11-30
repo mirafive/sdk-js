@@ -3,7 +3,7 @@
 The MIRA FIVE browser SDK: consent-aware analytics and revenue attribution for websites and web
 apps. It follows the site's consent banner on its own, works cookieless until consent is given,
 captures pageviews (also in single-page apps), engagement, outbound clicks, downloads and form
-submits, and never throws into your page. The script tag is about 8.5 kB gzip; no dependencies
+submits, and never throws into your page. The script tag is about 8.8 kB gzip; no dependencies
 besides `@mirafive/protocol`. What only some pages need is a file of its own that loads only on
 those pages: the consent banners' code once a banner is detected, Shopify mode on a storefront,
 the session recorder for a recorded visit, the behavior signals detector for a project that
@@ -154,9 +154,10 @@ linked to the visit.
 | `setLocation({ latitude, longitude } \| null)`               | A location the site already has, rounded to about 1 km, only with consent.                                                                                                                      |
 | `reset()`                                                    | On logout: forgets the user and starts a new anonymous id.                                                                                                                                      |
 | `flush()`                                                    | Sends now. Resolves when done; never rejects.                                                                                                                                                   |
+| `destroy()`                                                  | Ends the client when your app unmounts it: sends what waits, removes its listeners, timers, banner subscription and history patch, stops a recording. Later calls are ignored.                  |
 | `status`                                                     | The consent the SDK works with (`{ analytics, marketing }`).                                                                                                                                    |
 | `anonymousId`                                                | The visitor's id with analytics consent, else `undefined`.                                                                                                                                      |
-| `createNoopMira()`                                           | A client that does nothing, for tests and server rendering.                                                                                                                                     |
+| `createNoopMira()`                                           | A client that does nothing, for tests and server rendering. `createMira` returns one outside a browser.                                                                                         |
 | `eventIdFor(key)`                                            | A stable event id from your own key (`order:123:paid`).                                                                                                                                         |
 
 `createMira` refuses a secret key (`mira_sk_…`): it logs an error, even without `debug`, and
@@ -395,12 +396,12 @@ hashes, so a page that pins `mira.js` with Subresource Integrity pins every file
 
 | File                         | Loaded                                                         | gzip    |
 | ---------------------------- | -------------------------------------------------------------- | ------- |
-| `mira.js`                    | on every page                                                  | 8.5 kB  |
+| `mira.js`                    | on every page                                                  | 8.8 kB  |
 | `mira-consent@<version>.js`  | once a banner from the table above is detected                 | 1.9 kB  |
 | `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                  | 1.7 kB  |
 | `mira-signals@<version>.js`  | when the project detects behavior signals                      | 6.2 kB  |
 | `mira-recorder@<version>.js` | when the server records the visit, with analytics consent      | 28.6 kB |
-| `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it | 7.4 kB  |
+| `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it | 7.8 kB  |
 
 A first-party proxy forwards `/sdk/mira-*@<version>.js` like the script. A copied, self-hosted
 `mira.js` needs the files beside it under those names (`dist/mira-consent.js` as
@@ -416,8 +417,12 @@ them into chunks of their own.
   server can count lost batches; a retry resends the same batch with the same `seq`.
 - On `visibilitychange: hidden` and `pagehide`, the queue goes out with `navigator.sendBeacon` to
   `/v1/p` (`text/plain`, no CORS preflight).
-- Network errors, 5xx and 429 are retried with exponential backoff and jitter, with the same
-  `event_id`s (UUIDv7), so the server counts each event once. Other 4xx answers drop the batch.
+- Network errors, 5xx and 429 are retried with exponential backoff and jitter, never sooner than
+  `retry-after` (seconds or a date, at most 5 minutes), with the same `event_id`s (UUIDv7), so
+  the server counts each event once. Other 4xx answers drop the batch.
+- Every value stays within the ingest's limits: long URLs, titles and properties are cut, a
+  survey's own fields always fit within the 64 properties, and an id over 200 characters is
+  refused, never cut.
 - At most 1000 queued events and 24 hours of age. With analytics consent, unsent events are kept in
   localStorage and sent on the next page.
 - Nothing is captured or sent while the page is prerendered.

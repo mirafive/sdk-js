@@ -5,6 +5,7 @@
  * (`session.ts`). When consent is withdrawn it stops the recorder, clears the tab's record and
  * asks the server to delete the session's recording, also when the recorder has not loaded yet.
  */
+import { field, isRecord } from "../field";
 import type { ConsentState } from "@mirafive/protocol";
 
 import type { Host } from "../consent/types";
@@ -29,8 +30,8 @@ export const LIVE_KEY = "mira_replay_live";
 export function dropTab(store: Storage): void {
   const raw = store.getItem(REPLAY_KEY);
   const value: unknown = JSON.parse(raw ?? "null");
-  if (typeof value !== "object" || value === null) return;
-  const { tab: _tab, ...rest } = value as Record<string, unknown>;
+  if (!isRecord(value)) return;
+  const { tab: _tab, ...rest } = value;
   store.setItem(REPLAY_KEY, JSON.stringify({ ...rest, seq: 0 }));
 }
 
@@ -63,6 +64,8 @@ export interface ReplayControl {
   hide(): void;
   /** `pageshow`: `persisted` when the page came back from the back-forward cache. */
   shown(persisted: boolean): void;
+  /** `destroy()`: the recorder stops and sends what it has. */
+  stop(): void;
 }
 
 /** The recorder file's side: the whole of recording for one page. */
@@ -137,7 +140,7 @@ export const replayControl =
       answer(body) {
         if (!granted) return;
         if (full) return full.answer(body);
-        const id = idOf((body as { replay?: { session_id?: unknown } } | null)?.replay?.session_id);
+        const id = idOf(field(field(body, "replay"), "session_id"));
         if (!id) return;
         session = id;
         last = body;
@@ -188,6 +191,7 @@ export const replayControl =
         forget();
       },
       hide: () => full?.hide(),
+      stop: () => full?.stop(),
       shown(persisted) {
         if (!persisted || !granted) return;
         if (full) return full.shown(true);

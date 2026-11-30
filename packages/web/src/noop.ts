@@ -18,6 +18,7 @@ export function createNoopMira<Events extends EventMap = EventMap>(): Mira<Event
     setLocation: nothing,
     reset: nothing,
     flush: () => Promise.resolve(),
+    destroy: nothing,
     status: { analytics: "unknown", marketing: "unknown" },
     anonymousId: undefined,
   };

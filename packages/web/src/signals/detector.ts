@@ -323,7 +323,8 @@ export const createSignals: CreateSignals = (environment: SignalsEnvironment) =>
   const start = () => {
     if (started) return;
     started = true;
-    const options = { capture: true, passive: true };
+    const signal = environment.signal;
+    const options = { capture: true, passive: true, signal };
     document.addEventListener("click", onClick as EventListener, options);
     for (const name of ["input", "change"]) document.addEventListener(name, onInput, options);
     document.addEventListener("submit", onSubmit, options);
@@ -355,7 +356,8 @@ export const createSignals: CreateSignals = (environment: SignalsEnvironment) =>
       }),
       options,
     );
-    watchNavigation(host, navigated);
+    const unwatch = watchNavigation(host, navigated);
+    signal?.addEventListener("abort", unwatch);
     // The SDK's own requests go through the `fetch` it bound before this file loaded: they never
     // pass the patch, so nothing here needs to tell them apart.
     watchProblems(

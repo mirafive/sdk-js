@@ -5,7 +5,7 @@ import { autoConsent } from "./auto";
 import { borlabs } from "./borlabs";
 import { ccm19 } from "./ccm19";
 import { consentMode, fromDataLayer } from "./consent-mode";
-import { fromCmpData } from "./consentmanager";
+import { consentmanager, fromCmpData } from "./consentmanager";
 import { cookiebot } from "./cookiebot";
 import { fromPurposes, fromTcData, tcf, type TcData } from "./tcf";
 import type { ConsentStatus } from "./types";
@@ -313,5 +313,52 @@ describe("auto detection", () => {
     const stop = autoConsent(fake.host, (_status, adapter) => seen.push(adapter));
     stop();
     expect(seen).toEqual(["cookiebot"]);
+  });
+});
+
+const broken = () => {
+  throw new Error("the handler broke");
+};
+
+describe("a failing consent handler never throws back into the banner", () => {
+  test("Consent Mode: the page's dataLayer.push", () => {
+    const dataLayer: unknown[] = [];
+    const fake = fakeHost({ extra: { dataLayer } });
+    consentMode.subscribe(fake.host, broken);
+    expect(() =>
+      dataLayer.push(args("consent", "update", { analytics_storage: "granted" })),
+    ).not.toThrow();
+    expect(dataLayer).toHaveLength(1);
+  });
+
+  test("TCF: the CMP's event listener", () => {
+    let listener: ((data: TcData, success: boolean) => void) | undefined;
+    const fake = fakeHost({
+      extra: {
+        __tcfapi: (command: string, _version: number, callback: typeof listener) => {
+          if (command === "addEventListener") listener = callback;
+        },
+      },
+    });
+    tcf.subscribe(fake.host, broken);
+    expect(() => listener?.({ gdprApplies: false }, true)).not.toThrow();
+  });
+
+  test("consentmanager: the CMP's consent event", () => {
+    let handler: (() => void) | undefined;
+    const fake = fakeHost({
+      extra: {
+        __cmp: (command: string, parameter: unknown) => {
+          if (command === "getCMPData") return { gdprApplies: false };
+          if (command === "addEventListener" && Array.isArray(parameter)) {
+            const [, callback] = parameter;
+            if (typeof callback === "function") handler = () => callback();
+          }
+          return undefined;
+        },
+      },
+    });
+    expect(() => consentmanager.subscribe(fake.host, broken)).not.toThrow();
+    expect(() => handler?.()).not.toThrow();
   });
 });
