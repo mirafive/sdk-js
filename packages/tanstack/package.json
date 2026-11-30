@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/tanstack",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "MIRA FIVE for TanStack Start and Router: a React provider (reads VITE_MIRAFIVE_KEY) and hooks for the browser, and request middleware that gives server functions a client on context.mira.",
   "keywords": [
     "analytics",
@@ -24,7 +24,8 @@
     "directory": "packages/tanstack"
   },
   "files": [
-    "dist"
+    "dist",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,

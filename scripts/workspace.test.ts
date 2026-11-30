@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { guideBody, guideSection } from "./agent-guide";
 import { readWorkspace, root } from "./workspace";
 
 const workspace = await readWorkspace();
@@ -41,6 +42,19 @@ describe.each(workspace.map((entry) => [entry.folder, entry] as const))(
         bugs: { url: "https://github.com/mirafive/sdk-js/issues" },
         homepage: `https://github.com/mirafive/sdk-js/tree/main/packages/${entry.folder}#readme`,
       });
+    });
+
+    test("ships AGENT_GUIDE.md, and the README's last section is its body", async () => {
+      const json: unknown = await Bun.file(`${entry.dir}/package.json`).json();
+      expect(json).toMatchObject({ files: expect.arrayContaining(["AGENT_GUIDE.md"]) });
+      const guide = await Bun.file(`${entry.dir}/AGENT_GUIDE.md`).text();
+      const readme = await Bun.file(`${entry.dir}/README.md`).text();
+      expect(guide.startsWith(`# ${entry.manifest.name}: guide for coding agents\n\n`)).toBe(true);
+      if (guideSection(readme) !== guideBody(guide)) {
+        throw new Error(
+          `packages/${entry.folder}/README.md differs from AGENT_GUIDE.md: edit the guide, then run bun run guide`,
+        );
+      }
     });
 
     test("ships the repository's LICENSE", async () => {

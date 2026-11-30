@@ -30,6 +30,8 @@ A package imports its siblings through their built `dist/` (the `exports` npm se
 - `@mirafive/web`'s script tag stays small: `packages/web/build.ts` holds every script file's
   gzip budget and fails the build over it. A feature that not every page needs is a sibling file
   loaded only where needed.
+- Each package's README section "For AI coding assistants" is written from its `AGENT_GUIDE.md`
+  (which ships in the package) by `bun run guide`: edit the guide, then run it.
 - Tests for every change. Comments explain why, briefly. Conventional Commits, with the package as
   scope (`fix(node): …`).
 

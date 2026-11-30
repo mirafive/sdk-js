@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/node",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "MIRA FIVE server SDK for Node, Bun, Deno and edge runtimes: server events, revenue and touchpoints, with batching, retries and exactly-once event ids. No dependencies beyond @mirafive/protocol.",
   "keywords": [
     "analytics",
@@ -25,7 +25,8 @@
     "directory": "packages/node"
   },
   "files": [
-    "dist"
+    "dist",
+    "AGENT_GUIDE.md"
   ],
   "type": "module",
   "sideEffects": false,
