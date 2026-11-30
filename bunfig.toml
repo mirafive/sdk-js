@@ -1,0 +1,7 @@
+[install]
+# Strict installs: a package sees only the dependencies it declares.
+linker = "isolated"
+# Peers are declared as dev dependencies where tests need them; nothing else is installed.
+peer = false
+# Supply-chain guard: never install a version published less than a day ago (seconds).
+minimumReleaseAge = 86400
