@@ -74,10 +74,77 @@ const findPattern = (pattern: RegExp, text: string, from: number): ReturnType<Fi
 };
 
 /**
- * IBANs: two letters, two check digits, 11–30 alphanumerics, optionally in groups of four. A
- * match is at most 44 characters long, so a failed attempt costs a bounded number of steps.
+ * What an IBAN looks like, in any case: two letters, two check digits, 8 to 32 letters and digits,
+ * optionally in groups of four. A match is at most 44 characters long, so a failed attempt costs a
+ * bounded number of steps.
  */
-const iban = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g;
+const ibanShape = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/gi;
+
+/**
+ * The countries that issue IBANs, each with the length of its IBANs: the 89 of the SWIFT IBAN
+ * registry and the 22 that use the format before joining it (Algeria, Morocco, Senegal and others).
+ */
+const ibanLengths =
+  "AD24 AE23 AL28 AO25 AT20 AZ28 BA20 BE16 BF28 BG22 BH22 BI27 BJ28 BR29 BY28 CF27 CG27 CH21 " +
+  "CI28 CM27 CR22 CV25 CY28 CZ24 DE22 DJ27 DK18 DO28 DZ26 EE20 EG29 ES24 FI18 FK18 FO18 FR27 " +
+  "GA27 GB22 GE22 GI23 GL18 GQ27 GR27 GT28 GW25 HN28 HR21 HU28 IE22 IL23 IQ23 IR26 IS26 IT27 " +
+  "JO30 KM27 KW30 KZ20 LB28 LC32 LI21 LT20 LU20 LV21 LY25 MA28 MC27 MD24 ME22 MG27 MK19 ML28 " +
+  "MN20 MR27 MT31 MU30 MZ25 NE28 NI28 NL18 NO15 OM23 PK24 PL28 PS29 PT25 QA29 RO24 RS22 RU33 " +
+  "SA24 SC31 SD18 SE24 SI19 SK24 SM27 SN28 SO23 ST25 SV28 TD27 TG28 TL23 TN24 TR26 UA29 VA22 " +
+  "VG24 XK20 YE30";
+
+/** Whether an IBAN, in capitals without spaces, passes its check digits (ISO 13616, mod 97). */
+function ibanChecks(iban: string): boolean {
+  const rotated = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (let index = 0; index < rotated.length; index += 1) {
+    const code = rotated.charCodeAt(index);
+    // A letter counts as two digits: A is 10, Z is 35.
+    remainder = isDigit(code)
+      ? (remainder * 10 + code - 48) % 97
+      : (remainder * 100 + code - 55) % 97;
+  }
+  return remainder === 1;
+}
+
+/**
+ * The IBAN at the start of the IBAN-shaped `[start, end)`: exactly as many letters and digits as
+ * its country's IBANs have, not glued to another, that pass the check digits. It can be shorter
+ * than the shape, which takes a reference written after it in groups of four as well.
+ */
+function ibanAt(text: string, start: number, end: number): Span | undefined {
+  const country = text.slice(start, start + 2).toUpperCase();
+  const at = ibanLengths.indexOf(country);
+  if (at === -1) return undefined;
+  const length = Number(ibanLengths.slice(at + 2, at + 4));
+  let index = start;
+  let count = 0;
+  while (index < end && count < length) {
+    if (text.charCodeAt(index) !== 32) count += 1;
+    index += 1;
+  }
+  if (count < length || isWord(charAt(text, index))) return undefined;
+  return ibanChecks(text.slice(start, index).replaceAll(" ", "").toUpperCase())
+    ? [start, index]
+    : undefined;
+}
+
+/**
+ * IBANs, in any case (an ingest lowercases some fields before the guard sees them): the shape, a
+ * country that issues IBANs, its length and the check digits. A campaign or order id of the same
+ * shape (`ab12cdef3456ghij7890`) has to match a country's length and pass the check, which a
+ * random one does one time in 97, so ids stay. Every start of a shape is tried once, and each
+ * looks at most 44 characters ahead.
+ */
+const findIban: Find = (text, from) => {
+  let shape = findPattern(ibanShape, text, from);
+  while (shape) {
+    const iban = ibanAt(text, shape[0], shape[1]);
+    if (iban) return iban;
+    shape = findPattern(ibanShape, text, shape[0] + 1);
+  }
+  return undefined;
+};
 
 /**
  * Phone numbers in international format (+49 …, 0049 …): country code, area code (optionally in
@@ -250,7 +317,7 @@ function insideId(spans: readonly Span[], start: number, end: number): boolean {
  */
 const passes: readonly [kind: PiiKind, find: Find][] = [
   ["email", findEmail],
-  ["iban", (text, from) => findPattern(iban, text, from)],
+  ["iban", findIban],
   ["card", findCard],
   ["phone", (text, from) => findPattern(internationalPhone, text, from)],
   ["phone", (text, from) => findPattern(nationalPhone, text, from)],

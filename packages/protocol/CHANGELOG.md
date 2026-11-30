@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.8.1
+
+### Fixed
+
+- `redactPii` finds IBANs in any case (`de89 3704 0044 0532 0130 00`), not in capitals only: the
+  MIRA FIVE ingest lowercases some fields before its guard sees them, and people type IBANs in
+  lowercase too. A match is now an IBAN only when its country issues IBANs (the SWIFT registry and
+  the countries that use the format before joining it), it has that country's length and it passes
+  the check digits (ISO 13616, mod 97). A campaign, order or database id of the same shape
+  (`ab12cdef3456ghij7890`, `AB12CDEF1234`) is no longer blanked, and an IBAN followed by a
+  reference in groups of four is blanked without the reference.
+
 ## 2.8.0
 
 ### Added

@@ -122,6 +122,65 @@ describe("card numbers", () => {
   });
 });
 
+describe("IBANs", () => {
+  const one = { email: 0, iban: 1, phone: 0, card: 0 };
+
+  test("in any case, plain or in groups of four", () => {
+    for (const iban of [
+      "DE89 3704 0044 0532 0130 00",
+      "de89 3704 0044 0532 0130 00",
+      "de89370400440532013000",
+      "De89 3704 0044 0532 0130 00",
+      "gb82 west 1234 5698 7654 32",
+      "GB82wEsT12345698765432",
+    ]) {
+      expect(redactPii(iban)).toEqual({ text: "[redacted:iban]", counts: one });
+    }
+  });
+
+  test("every country's length, from the shortest to the longest", () => {
+    for (const iban of [
+      "no93 8601 1117 947",
+      "BE68 5390 0754 7034",
+      "ch93 0076 2011 6238 5295 7",
+      "fr14 2004 1010 0505 0001 3m02 606",
+      // A country that uses IBANs before joining the registry.
+      "ma64 0115 1900 0001 2050 0053 4921",
+      "lc55 hemm 0001 0001 0012 0012 0002 3015",
+      "ru02 0445 2560 0407 0281 0412 3456 7890 1",
+    ]) {
+      expect(redactPii(iban)).toEqual({ text: "[redacted:iban]", counts: one });
+    }
+  });
+
+  test("in a sentence, a campaign value, or before a reference in groups of four", () => {
+    expect(blanked("Bitte an de89 3704 0044 0532 0130 00 überweisen")).toBe(
+      "Bitte an [redacted:iban] überweisen",
+    );
+    expect(blanked("utm_source=de89370400440532013000")).toBe("utm_source=[redacted:iban]");
+    expect(blanked("be68 5390 0754 7034 1234")).toBe("[redacted:iban] 1234");
+    expect(blanked("ab12 de89 3704 0044 0532 0130 00")).toBe("ab12 [redacted:iban]");
+  });
+
+  test("an id of the same shape is kept", () => {
+    for (const id of [
+      // The check digits fail.
+      "de89370400440532013001",
+      // Not the country's length.
+      "de24blackfriday2026",
+      // No country issues IBANs.
+      "fb24springsale2026",
+      "xx89370400440532013000",
+      // Glued to another letter.
+      "de89370400440532013000x",
+      "AB12CDEF1234",
+    ]) {
+      expect(redactPii(id).counts.iban).toBe(0);
+      expect(blanked(id)).toBe(id);
+    }
+  });
+});
+
 describe("redactPii", () => {
   test("counts every match per kind", () => {
     const { text, counts } = redactPii(
@@ -170,6 +229,8 @@ describe("hostile input", () => {
     ["groups of four", (n) => "4111 ".repeat(n / 5)],
     ["cards in a row", (n) => "4111 1111 1111 1111 ".repeat(n / 20)],
     ["capitals and digits", (n) => "AB12CDEF".repeat(n / 8)],
+    ["IBAN shapes that fail", (n) => "de89 3704 0044 0532 0130 01 ".repeat(n / 28)],
+    ["groups that each start a shape", (n) => "de89 ".repeat(n / 5)],
     ["ids", (n) => "01a1c5c5-0265-7282-b7ba-5061593b6ceb ".repeat(n / 37)],
     ["a page", (n) => "jana@example.com +49 30 1234567 4111 1111 1111 1111 ".repeat(n / 52)],
   ];
