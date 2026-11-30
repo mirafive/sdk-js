@@ -2,11 +2,23 @@ import { Mira } from "@mirafive/node";
 
 import { useRuntimeConfig } from "#imports";
 
+import { field } from "./config";
+
+export { eventIdFor, MiraError } from "@mirafive/node";
+
+interface Holder {
+  client?: Mira;
+  used: WeakSet<object>;
+}
+
+const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+
 // The app renderer and Nitro may load this file twice; both share one client per process.
 const KEY = Symbol.for("mirafive.server");
-const holder: { client?: Mira; used: WeakSet<object> } = ((globalThis as Record<symbol, unknown>)[
-  KEY
-] ??= { used: new WeakSet() }) as { client?: Mira; used: WeakSet<object> };
+const isHolder = (value: unknown): value is Holder => field(value, "used") instanceof WeakSet;
+const found: unknown = Reflect.get(globalThis, KEY);
+const holder: Holder = isHolder(found) ? found : { used: new WeakSet() };
+Reflect.set(globalThis, KEY, holder);
 
 /**
  * The process-wide server client (secret key from `NUXT_MIRAFIVE_SECRET_KEY`, else
@@ -19,13 +31,10 @@ const holder: { client?: Mira; used: WeakSet<object> } = ((globalThis as Record<
  * ```
  */
 export function useServerMira(event: object): Mira {
-  const config = useRuntimeConfig(event) as {
-    mirafive?: { secretKey?: string };
-    public?: { mirafive?: { host?: string } };
-  };
+  const config = useRuntimeConfig(event);
   holder.client ??= new Mira({
-    secretKey: config.mirafive?.secretKey || undefined,
-    host: config.public?.mirafive?.host || undefined,
+    secretKey: text(field(field(config, "mirafive"), "secretKey")),
+    host: text(field(field(field(config, "public"), "mirafive"), "host")),
   });
   holder.used.add(event);
   return holder.client;

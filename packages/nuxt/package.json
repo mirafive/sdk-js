@@ -1,7 +1,7 @@
 {
   "name": "@mirafive/nuxt",
-  "version": "2.1.1",
-  "description": "MIRA FIVE for Nuxt: one module line for consent-aware analytics, auto-imported useMira() and useServerMira(event), events sent after the response. No dependencies beyond MIRA FIVE's own.",
+  "version": "2.2.0",
+  "description": "MIRA FIVE for Nuxt: one module line for consent-aware analytics, auto-imported useMira(), useTrackOnMount() and useServerMira(event), events sent after the response. No dependencies beyond MIRA FIVE's own.",
   "keywords": [
     "analytics",
     "attribution",
@@ -65,8 +65,8 @@
   },
   "dependencies": {
     "@mirafive/node": "workspace:^2.3.2",
-    "@mirafive/vue": "workspace:^2.0.3",
-    "@mirafive/web": "workspace:^2.1.1"
+    "@mirafive/vue": "workspace:^2.1.0",
+    "@mirafive/web": "workspace:^2.2.0"
   },
   "devDependencies": {
     "vue": "catalog:"

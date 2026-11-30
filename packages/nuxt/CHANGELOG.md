@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.2.0 — 2026-11-30
+
+### Added
+
+- `consent: "shopify"` in the module options, for a Shopify storefront (`@mirafive/web` 2.2.0).
+  The module's browser options are now `@mirafive/web`'s own types, so they follow it.
+- Auto-imports: `useTrackOnMount` and `eventIdFor` in the app (`@mirafive/vue` 2.1.0), and
+  `eventIdFor` and `MiraError` in server routes. `@mirafive/nuxt/runtime/server.js` exports
+  `eventIdFor` and `MiraError`; `@mirafive/nuxt` exports the server client's input types
+  (`TrackInput`, `IdentifyInput`, `RevenueInput` and more), so an app needs no direct
+  `@mirafive/node` dependency for them.
+- `useIdentify(userId, traits, options)` takes `externalIds` (`@mirafive/vue` 2.1.0).
+
+### Fixed
+
+- A secret key (`mira_sk_…`) in `runtimeConfig.public.mirafive.key` stops the build too, not only
+  one in `mirafive.key`: that config ships to every browser. Set at runtime
+  (`NUXT_PUBLIC_MIRAFIVE_KEY`), the server logs an error at startup and blanks the key in each
+  request's copy of the runtime config, so pages never carry it and the browser SDK stays off.
+- The runtime files are built into `dist/runtime`, the folder Nitro inlines, including the chunk
+  the server files share: it was built next to it, outside the inlined folder.
+- The browser plugin and its composables are built for browsers (`target: "browser"`), the module
+  and the server files for Node.
+
 ## 2.1.1 — 2026-11-23
 
 ### Changed

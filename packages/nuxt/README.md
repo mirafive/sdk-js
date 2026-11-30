@@ -1,8 +1,8 @@
 # @mirafive/nuxt
 
 MIRA FIVE for Nuxt 3 and 4: one module line for consent-aware analytics in the browser and
-revenue from the server. `useMira()` and `useServerMira(event)` are auto-imported; server
-events are sent after the response. The module has no dependencies besides MIRA FIVE's own (not
+revenue from the server. `useMira()`, `useIdentify()`, `useTrackOnMount()` and
+`useServerMira(event)` are auto-imported; server events are sent after the response. The module has no dependencies besides MIRA FIVE's own (not
 even `@nuxt/kit`).
 
 ## Install
@@ -18,7 +18,7 @@ export default defineNuxtConfig({
   mirafive: {
     // All optional. Runtime overrides: NUXT_PUBLIC_MIRAFIVE_KEY, NUXT_PUBLIC_MIRAFIVE_HOST.
     // key: "mira_pk_…",
-    // consent: "auto",
+    // consent: "auto", // or "shopify" on a Shopify storefront
     // autocapture: { forms: false },
   },
 });
@@ -36,9 +36,11 @@ NUXT_MIRAFIVE_SECRET_KEY=mira_sk_…   # secret key: server only (MIRAFIVE_SECRE
 <script setup lang="ts">
 const mira = useMira();
 const { user } = useUserSession();
+useTrackOnMount("pricing_viewed");
 useIdentify(
   () => user.value?.id,
   () => ({ plan: user.value?.plan }),
+  () => ({ externalIds: { stripe_customer: user.value?.stripeId } }),
 );
 </script>
 
@@ -47,7 +49,8 @@ useIdentify(
 </template>
 ```
 
-Route changes are pageviews automatically. `useMira` and `useIdentify` are those of
+Route changes are pageviews automatically. `useMira`, `useIdentify`, `useTrackOnMount` and
+`eventIdFor` are those of
 [`@mirafive/vue`](https://github.com/mirafive/sdk-js/tree/main/packages/vue#api).
 
 ## Server
@@ -68,7 +71,8 @@ export default defineEventHandler(async (event) => {
 ```
 
 `useServerMira(event)` returns the process-wide [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#readme)
-client; a Nitro plugin flushes it with `event.waitUntil` once the response is out.
+client; a Nitro plugin flushes it with `event.waitUntil` once the response is out, for requests
+that used it. `eventIdFor` and `MiraError` are auto-imported in server routes too.
 
 ### Erasing a person (GDPR Art. 17)
 
@@ -89,7 +93,10 @@ key or a bad id. The erasure is idempotent: an unknown or already erased person 
 rows, so a retry is always safe. Events that name the person afterwards are refused for 30 days:
 stop sending them. Details: [`deletePerson` in `@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#erasing-a-person-gdpr-art-17).
 
-The module refuses a secret key in `mirafive.key`: that value ships to every browser.
+A secret key never reaches the browser. The build stops when `mirafive.key` or
+`runtimeConfig.public.mirafive.key` holds one: that config ships to every browser. Set at runtime
+(`NUXT_PUBLIC_MIRAFIVE_KEY=mira_sk_…`), the server logs an error at startup and blanks the key in
+each request's copy of the runtime config, so no page carries it and the browser SDK stays off.
 
 ## For AI coding assistants
 
@@ -112,5 +119,8 @@ Rules for integrating MIRA FIVE correctly. They hold for every MIRA FIVE SDK.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
   own. Do not `await` or `try` them. Call `flush()`/`shutdown()` only at the end of a script or a
   serverless function.
+- **Nuxt:** configure the public key in `mirafive.key` or `NUXT_PUBLIC_MIRAFIVE_KEY`, the secret
+  key only in `NUXT_MIRAFIVE_SECRET_KEY`. Use the auto-imports (`useMira`, `useServerMira(event)`)
+  instead of creating clients.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to your server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.
