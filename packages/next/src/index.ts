@@ -16,10 +16,12 @@ import { MiraProvider as ReactProvider, type MiraProviderProps } from "@mirafive
 import { createElement, type ReactElement } from "react";
 
 export {
+  eventIdFor,
   useIdentify,
   useMira,
   useTrackOnMount,
   type EventMap,
+  type IdentifyOptions,
   type Mira,
   type MiraOptions,
 } from "@mirafive/react";

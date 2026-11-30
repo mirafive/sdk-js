@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.2.0 — 2026-11-30
+
+### Added
+
+- `eventIdFor` and the `IdentifyOptions` type from `@mirafive/next`, for client components.
+  `useIdentify(userId, traits, options)` takes `externalIds` (`@mirafive/react` 2.1.0).
+
+### Changed
+
+- `@mirafive/next/server` has a `browser` export condition: a browser bundle (webpack, Turbopack,
+  Vite) that imports it gets a stub instead, without `@mirafive/node` and without any of the
+  server client's code, which throws a clear error as soon as it loads. Until now the whole server
+  client was bundled and threw only at runtime. Server bundles (`node`, `edge-light`, `workerd`,
+  `react-server`) get the server client as before. `package.json` marks the stub as having side
+  effects, so tree shaking keeps its error.
+- Requires `@mirafive/react` 2.1.0: `<MiraProvider>` no longer starts the client while rendering.
+
+### Fixed
+
+- `mira()` schedules one `after()` flush per request while Server Components render (through
+  React's `cache`), instead of one per call. Route Handlers, Server Actions and middleware still
+  schedule one per call; a flush with nothing queued sends nothing.
+- The server entry is built for Node (`target: "node"`), not for browsers.
+
 ## 2.1.1 — 2026-11-23
 
 ### Changed

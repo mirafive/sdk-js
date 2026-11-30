@@ -49,7 +49,7 @@ export function SignupButton() {
 }
 ```
 
-`useMira`, `useIdentify` and `useTrackOnMount` work as in
+`useMira`, `useIdentify`, `useTrackOnMount` and `eventIdFor` work as in
 [`@mirafive/react`](https://github.com/mirafive/sdk-js/tree/main/packages/react#api).
 
 ## Server
@@ -73,9 +73,13 @@ export async function POST(request: Request) {
 ```
 
 `mira()` returns the process-wide `@mirafive/node` client (secret key from
-`MIRAFIVE_SECRET_KEY`) and schedules a flush with `after()`, so the response never waits. It
-works in Route Handlers, Server Actions, Server Components and middleware. Importing
-`@mirafive/next/server` in browser code throws, so the secret key cannot leak there. The full
+`MIRAFIVE_SECRET_KEY`) and schedules a flush with `after()`, so the response never waits (once
+per request while Server Components render). It works in Route Handlers, Server Actions, Server
+Components and middleware. Options apply when the client is first made.
+
+`@mirafive/next/server` never reaches a browser bundle: its `browser` export condition gives
+browser bundlers a stub without the server client, which throws as soon as it loads ("imported in
+browser code"). Import it only in server code; client components use `@mirafive/next`. The full
 server API (`track`, `identify`, `group`, `revenue`, `touchpoint`) is in the
 [`@mirafive/node` README](https://github.com/mirafive/sdk-js/tree/main/packages/node#readme).
 
@@ -121,5 +125,8 @@ Rules for integrating MIRA FIVE correctly. They hold for every MIRA FIVE SDK.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
   own. Do not `await` or `try` them. Call `flush()`/`shutdown()` only at the end of a script or a
   serverless function.
+- **Next.js:** `@mirafive/next` in client components and layouts, `@mirafive/next/server` only in
+  Server Components, Route Handlers, Server Actions and middleware. A browser bundle that imports
+  the server entry fails at load.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to your server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.
