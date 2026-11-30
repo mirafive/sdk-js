@@ -28,14 +28,25 @@ PUBLIC_MIRAFIVE_KEY=mira_pk_…
 
 ## Options
 
-| Option        | Default                                                   | Meaning                                                                              |
-| ------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `key`         | `PUBLIC_MIRAFIVE_KEY`                                     | The project's public key. A secret key is refused at build time.                     |
-| `host`        | `PUBLIC_MIRAFIVE_HOST`, else `https://events.mirafive.io` | The ingest origin.                                                                   |
-| `consent`     | `"auto"`                                                  | Follow the consent banner, or `{ analytics, marketing }` for a custom one.           |
-| `autocapture` | all on                                                    | `false`, or `{ pageviews, spa, engagement, outbound, downloads, forms }`.            |
-| `debug`       | `false`                                                   | Logs dropped events and failed batches to the console.                               |
-| `dev`         | `false`                                                   | Also send from `astro dev`. Off by default, so local work stays out of your numbers. |
+| Option        | Default                                                   | Meaning                                                                                        |
+| ------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `key`         | `PUBLIC_MIRAFIVE_KEY`                                     | The project's public key. A secret key is refused at build time.                               |
+| `host`        | `PUBLIC_MIRAFIVE_HOST`, else `https://events.mirafive.io` | The ingest origin.                                                                             |
+| `consent`     | `"auto"`                                                  | Follow the consent banner, `"shopify"` on a Shopify storefront, or `{ analytics, marketing }`. |
+| `autocapture` | all on                                                    | `false`, or `{ pageviews, spa, engagement, outbound, downloads, forms, signals }`.             |
+| `debug`       | `false`                                                   | Logs dropped events and failed batches to the console.                                         |
+| `dev`         | `true`                                                    | Send from `astro dev` too. `false` keeps local work out of your numbers.                       |
+
+Every other `@mirafive/web` option that fits into a page's settings works too. Options that are
+code (`adapters`, `onAnonymousId`) cannot be written into a page and are left out.
+
+**Under `astro dev`** the integration sends, like every MIRA FIVE SDK, so you see a new setup's
+first events in the dashboard right away. Pass `dev: false`, or leave `PUBLIC_MIRAFIVE_KEY` out of
+your local `.env`, to keep local work out of your numbers.
+
+**View transitions:** with `<ClientRouter />` (`<ViewTransitions />` before Astro 5), each
+navigation is a pageview once the new page is shown (`astro:page-load`); the first load counts
+once.
 
 ## Your own events
 
@@ -50,7 +61,14 @@ PUBLIC_MIRAFIVE_KEY=mira_pk_…
 ```
 
 `mira` is the page's one client, with the full [`@mirafive/web` API](https://github.com/mirafive/sdk-js/tree/main/packages/web#api).
-Server endpoints send revenue with [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node).
+In code that runs during server rendering it is a stand-in that does nothing.
+
+## Server events
+
+Endpoints, Actions and middleware send revenue and server events with
+[`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node): one client per
+process (secret key from `MIRAFIVE_SECRET_KEY`). On a serverless adapter, `await mira.flush()`
+before the response, or hand it to the platform's `waitUntil`.
 
 ## For AI coding assistants
 
@@ -73,5 +91,8 @@ Rules for integrating MIRA FIVE correctly. They hold for every MIRA FIVE SDK.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
   own. Do not `await` or `try` them. Call `flush()`/`shutdown()` only at the end of a script or a
   serverless function.
+- **Astro:** add `mirafive()` to `integrations` and set `PUBLIC_MIRAFIVE_KEY`; your scripts import
+  `mira` from `@mirafive/astro/client`. Never call `createMira()` yourself, and never put the
+  secret key in a `PUBLIC_` variable. Server code uses `@mirafive/node`.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to your server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

@@ -9,8 +9,26 @@
  * </script>
  * ```
  */
-import { createMira } from "@mirafive/web";
+import { createMira, createNoopMira, type Mira, type MiraOptions } from "@mirafive/web";
 
-export const mira = createMira();
+import { followClientRouter, usesClientRouter, withClientRouter } from "./router";
 
-export type { EventMap, Mira, SurveyInput } from "@mirafive/web";
+/** The page's client. Imported during server rendering, a stand-in that keeps nothing. */
+export const mira: Mira = typeof window === "undefined" ? createNoopMira() : createMira();
+
+/**
+ * Starts the page's client: what the integration's script calls on every page. With
+ * `<ClientRouter />`, each navigation's pageview comes from `astro:page-load`.
+ */
+export function start(options: MiraOptions): void {
+  if (typeof window === "undefined") return;
+  const router = usesClientRouter(window) ? withClientRouter(options) : undefined;
+  mira.init(router?.options ?? options);
+  // A secret key is refused by init; nothing would send the pageviews.
+  if (router?.follow && !options.key.startsWith("mira_sk_")) {
+    followClientRouter(window, () => mira.page());
+  }
+}
+
+export { eventIdFor } from "@mirafive/web";
+export type { EventMap, IdentifyOptions, Mira, MiraOptions, SurveyInput } from "@mirafive/web";

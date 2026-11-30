@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.1.0 — 2026-11-30
+
+### Added
+
+- With `<ClientRouter />` (`<ViewTransitions />` before Astro 5), each navigation's pageview comes
+  from `astro:page-load`, once the new page is shown, instead of from the browser's history: one
+  pageview per navigation to another page, none extra for the first load.
+- The integration takes every option of `@mirafive/web` that fits into a page's settings, from its
+  own types, so new ones arrive with it: `consent: "shopify"`, `autocapture: { signals }` and more.
+  Options that are code (`adapters`, `onAnonymousId`) cannot be written into a page: the types
+  leave them out, and a plain JavaScript config that passes them gets a warning at build time.
+- `@mirafive/astro/client` exports `start`, which the integration's script calls, `eventIdFor`, and
+  the `IdentifyOptions` and `MiraOptions` types.
+
+### Changed
+
+- On by default under `astro dev`, like every other MIRA FIVE SDK, so the first events of a new
+  setup arrive from the dev server. `dev: false` keeps local work out of your numbers.
+- Requires `@mirafive/web` 2.2.0 (for `consent: "shopify"`).
+
+### Fixed
+
+- `mira` from `@mirafive/astro/client`, imported in code that runs during server rendering, is a
+  stand-in that keeps nothing; it used to keep every call made on the server in memory.
+
 ## 2.0.3 — 2026-11-23
 
 ### Changed

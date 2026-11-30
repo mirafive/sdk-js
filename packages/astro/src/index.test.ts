@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import mirafive, { clientScript } from "./index";
+import mirafive, { clientScript, type MirafiveOptions } from "./index";
 
 function setup(command: string, options = {}) {
   const scripts: [string, string][] = [];
@@ -18,16 +18,36 @@ describe("@mirafive/astro", () => {
     const { scripts } = setup("build", { consent: { analytics: true } });
     expect(scripts).toHaveLength(1);
     expect(scripts[0]?.[0]).toBe("page");
-    expect(scripts[0]?.[1]).toContain(`import { mira } from "@mirafive/astro/client";`);
+    expect(scripts[0]?.[1]).toContain(`import { start } from "@mirafive/astro/client";`);
     expect(scripts[0]?.[1]).toContain("import.meta.env.PUBLIC_MIRAFIVE_KEY");
     expect(scripts[0]?.[1]).toContain(`{"consent":{"analytics":true}}`);
   });
 
-  test("stays off under astro dev unless asked", () => {
-    expect(setup("dev").scripts).toHaveLength(0);
-    expect(setup("dev").logs[0]).toContain("dev: true");
-    expect(setup("dev", { dev: true }).scripts).toHaveLength(1);
+  test("sends from astro dev like the other SDKs, unless dev: false", () => {
+    expect(setup("dev").scripts).toHaveLength(1);
+    expect(setup("dev", { dev: false }).scripts).toHaveLength(0);
+    expect(setup("dev", { dev: false }).logs[0]).toContain("dev: false");
     expect(setup("preview").scripts).toHaveLength(0);
+  });
+
+  test("takes the browser SDK's options that fit into a page", () => {
+    const options: MirafiveOptions = {
+      consent: "shopify",
+      autocapture: { signals: false },
+      debug: true,
+    };
+    // @ts-expect-error adapters are code, which a page's settings cannot carry
+    const adapters: MirafiveOptions = { adapters: [] };
+    // @ts-expect-error a callback is code too
+    const callback: MirafiveOptions = { onAnonymousId: () => {} };
+    // Plain JavaScript configs are not type-checked: code is left out of the page, with a warning.
+    const loose = { ...options, ...adapters, ...callback, adapters: [{ detect: () => true }] };
+    expect(clientScript(loose)).toContain(
+      `start({ ...{"consent":"shopify","autocapture":{"signals":false},"debug":true}, key, host });`,
+    );
+    expect(setup("build", loose).logs).toEqual([
+      "left out adapters, onAnonymousId: code cannot be written into a page's settings",
+    ]);
   });
 
   test("refuses a secret key", () => {

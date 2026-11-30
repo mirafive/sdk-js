@@ -8,22 +8,32 @@
  * export default defineConfig({ integrations: [mirafive()] }); // reads PUBLIC_MIRAFIVE_KEY
  * ```
  *
- * Every page gets the browser SDK, bundled by Astro (no third-party script tag). Your own scripts
- * use the same client: `import { mira } from "@mirafive/astro/client"`.
+ * Every page gets the browser SDK, bundled by Astro (no third-party script tag), under `astro dev`
+ * too unless `dev: false`. Your own scripts use the same client:
+ * `import { mira } from "@mirafive/astro/client"`.
  */
-import type { AutocaptureOptions, ConsentChoice } from "@mirafive/web";
+import type { MiraOptions } from "@mirafive/web";
 
-export interface MirafiveOptions {
+/** Whether a value can hold a function, which JSON (and so the page's script) drops. */
+type HasFunction<T> = T extends (...args: never[]) => unknown
+  ? true
+  : T extends object
+    ? true extends { [K in keyof T]-?: HasFunction<NonNullable<T[K]>> }[keyof T]
+      ? true
+      : false
+    : false;
+
+/** The browser SDK's options that survive JSON: functions and adapters cannot be written into a page. */
+type Serializable<T> = {
+  [K in keyof T as HasFunction<NonNullable<T[K]>> extends false ? K : never]: T[K];
+};
+
+export interface MirafiveOptions extends Partial<Omit<Serializable<MiraOptions>, "key">> {
   /** The project's public key (`mira_pk_…`). Default: `PUBLIC_MIRAFIVE_KEY`. */
   key?: string;
   /** Ingest origin. Default: `PUBLIC_MIRAFIVE_HOST`, else `https://events.mirafive.io`. */
   host?: string;
-  /** `'auto'` (default) follows the consent banner; an object sets it for custom banners. */
-  consent?: "auto" | ConsentChoice;
-  /** What the SDK captures on its own; all on by default. */
-  autocapture?: boolean | AutocaptureOptions;
-  debug?: boolean;
-  /** Also send from `astro dev`. Default `false`, so local work stays out of your numbers. */
+  /** Send from `astro dev` too, like a build. Default `true`; `false` keeps local work out. */
   dev?: boolean;
 }
 
@@ -39,14 +49,27 @@ export interface MirafiveIntegration {
   };
 }
 
+const hasFunction = (value: unknown): boolean =>
+  typeof value === "function" ||
+  (typeof value === "object" && value !== null && Object.values(value).some(hasFunction));
+
+/** The options a page's script can carry, and the names of those it cannot (code). */
+function pageSettings(options: Record<string, unknown>) {
+  const entries = Object.entries(options);
+  return {
+    settings: Object.fromEntries(entries.filter(([, value]) => !hasFunction(value))),
+    left: entries.filter(([, value]) => hasFunction(value)).map(([name]) => name),
+  };
+}
+
 /** The module Astro bundles into every page. */
 export function clientScript({ key, host, dev: _, ...options }: MirafiveOptions): string {
-  const settings = JSON.stringify(options);
+  const settings = JSON.stringify(pageSettings(options).settings);
   return [
-    `import { mira } from "@mirafive/astro/client";`,
+    `import { start } from "@mirafive/astro/client";`,
     `const key = ${JSON.stringify(key ?? "")} || import.meta.env.PUBLIC_MIRAFIVE_KEY;`,
     `const host = ${JSON.stringify(host ?? "")} || import.meta.env.PUBLIC_MIRAFIVE_HOST || undefined;`,
-    `if (key) mira.init({ ...${settings}, key, host });`,
+    `if (key) start({ ...${settings}, key, host });`,
     `else console.warn("MIRA FIVE: no public key: set PUBLIC_MIRAFIVE_KEY or pass { key } to mirafive(). Nothing is sent.");`,
   ].join("\n");
 }
@@ -61,11 +84,15 @@ export default function mirafive(options: MirafiveOptions = {}): MirafiveIntegra
     name: "@mirafive/astro",
     hooks: {
       "astro:config:setup": ({ command, injectScript, logger }) => {
-        if (command === "dev" && !options.dev) {
-          logger.info("off under astro dev; pass { dev: true } to send from the dev server");
+        if (command === "dev" && options.dev === false) {
+          logger.info("off under astro dev ({ dev: false })");
           return;
         }
         if (command !== "dev" && command !== "build") return;
+        const { left } = pageSettings({ ...options });
+        if (left.length) {
+          logger.warn(`left out ${left.join(", ")}: code cannot be written into a page's settings`);
+        }
         injectScript("page", clientScript(options));
       },
     },
