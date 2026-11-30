@@ -1,0 +1,175 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "env": {
+    "builtin": true,
+    "es2024": true
+  },
+  "ignorePatterns": ["**/node_modules/**", "**/dist/**"],
+  "rules": {
+    "eslint/no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrors": "none"
+      }
+    ],
+    "eslint/no-underscore-dangle": [
+      "warn",
+      {
+        "allow": ["__cmp", "__tcfapi", "__ucCmp", "_cssText"]
+      }
+    ],
+    "import/no-cycle": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-explicit-any": "warn",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-unnecessary-type-assertion": "warn",
+    "eslint/no-await-in-loop": "off"
+  },
+  "overrides": [
+    {
+      "files": ["packages/react/**", "packages/next/**", "packages/tanstack/**"],
+      "plugins": ["react", "jsx-a11y"],
+      "rules": {
+        "react/react-in-jsx-scope": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/test/**"],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    },
+    {
+      "files": ["packages/protocol/src/pii.test.ts", "packages/web/src/replay/chunker.ts"],
+      "rules": {
+        "eslint/no-shadow": "off"
+      }
+    },
+    {
+      "files": ["packages/web/src/replay/chunker.ts", "packages/web/src/transport.ts"],
+      "rules": {
+        "eslint/no-unmodified-loop-condition": "off"
+      }
+    },
+    {
+      "files": ["packages/web/src/test/siblings.ts"],
+      "rules": {
+        "typescript/consistent-return": "off"
+      }
+    },
+    {
+      "files": ["packages/web/src/replay/sanitize.ts"],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    },
+    {
+      "files": ["packages/web/src/signals/problems.ts"],
+      "rules": {
+        "typescript/no-unnecessary-template-expression": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/convex/src/index.ts",
+        "packages/next/src/server.ts",
+        "packages/nuxt/src/index.ts",
+        "packages/web/src/core.ts",
+        "packages/web/src/signals/detector.ts",
+        "packages/web/src/signals/problems.ts",
+        "packages/web/src/signals/vitals.ts"
+      ],
+      "rules": {
+        "typescript/no-unnecessary-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["packages/node/src/index.ts", "packages/nuxt/src/index.test.ts"],
+      "rules": {
+        "typescript/no-unnecessary-type-conversion": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/convex/src/index.test.ts",
+        "packages/convex/src/index.ts",
+        "packages/next/src/server.ts",
+        "packages/node/src/index.test.ts",
+        "packages/node/src/index.ts",
+        "packages/nuxt/src/index.test.ts",
+        "packages/nuxt/src/index.ts",
+        "packages/nuxt/src/runtime/server.ts",
+        "packages/tanstack/src/start.test.ts",
+        "packages/web/src/consent/borlabs.ts",
+        "packages/web/src/consent/ccm19.ts",
+        "packages/web/src/consent/consent-mode.ts",
+        "packages/web/src/consent/consentmanager.ts",
+        "packages/web/src/consent/cookiebot.ts",
+        "packages/web/src/consent/shopify.ts",
+        "packages/web/src/consent/tcf.ts",
+        "packages/web/src/consent/usercentrics.ts",
+        "packages/web/src/core.ts",
+        "packages/web/src/mira.test.ts",
+        "packages/web/src/mira.ts",
+        "packages/web/src/replay/capture.ts",
+        "packages/web/src/replay/control.ts",
+        "packages/web/src/replay/sanitize.test.ts",
+        "packages/web/src/replay/sanitize.ts",
+        "packages/web/src/replay/session.ts",
+        "packages/web/src/shopify/pixel-snippet.ts",
+        "packages/web/src/shopify/pixel.ts",
+        "packages/web/src/shopify/storefront.ts",
+        "packages/web/src/signals/control.ts",
+        "packages/web/src/signals/detector.ts",
+        "packages/web/src/signals/problems.ts",
+        "packages/web/src/signals/signals.test.ts",
+        "packages/web/src/signals/vitals.ts",
+        "packages/web/src/snippet.ts",
+        "packages/web/src/test/fake-host.ts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/next/src/index.test.tsx",
+        "packages/react/src/index.test.tsx",
+        "packages/vue/src/index.test.ts",
+        "packages/web/src/consent/lazy.test.ts",
+        "packages/web/src/consent/shopify.ts",
+        "packages/web/src/core.test.ts",
+        "packages/web/src/mira.test.ts",
+        "packages/web/src/replay/chunker.test.ts",
+        "packages/web/src/replay/control.test.ts",
+        "packages/web/src/replay/gzip.test.ts",
+        "packages/web/src/replay/recorder.test.ts",
+        "packages/web/src/replay/recorder.ts",
+        "packages/web/src/signals/detector.ts",
+        "packages/web/src/signals/element.ts",
+        "packages/web/src/signals/problems.ts"
+      ],
+      "rules": {
+        "unicorn/consistent-function-scoping": "off"
+      }
+    },
+    {
+      "files": ["packages/web/src/replay/chunker.test.ts"],
+      "rules": {
+        "unicorn/no-array-sort": "off"
+      }
+    }
+  ]
+}

@@ -1,7 +1,6 @@
 {
   "name": "mirafive-sdk-js",
   "private": true,
-  "type": "module",
   "workspaces": {
     "packages": [
       "packages/*"
@@ -14,8 +13,12 @@
       "vue": "^3.5.45"
     }
   },
+  "type": "module",
   "scripts": {
     "build": "bun --filter './packages/*' build",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --deny-warnings",
     "test": "bun --filter './packages/*' test"
   },
   "devDependencies": {
