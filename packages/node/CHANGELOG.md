@@ -1,5 +1,51 @@
 # Changelog
 
+## 2.4.0
+
+### Added
+
+- Order details on `revenue()`: `tax`, `shipping`, `discount` and `items` (`product`, `variant`,
+  `quantity`, `price`), checked exactly as the ingest checks them. A broken detail is reported
+  and the order details are dropped; the money is still sent. `tax` is no longer deprecated: it
+  is the tax included in `amount`. `fee` stays deprecated.
+- Custom external ids on `identify()`: `custom:` and a lowercase slug (`custom:hubspot`), at most
+  10 per event. External ids that are dropped are reported.
+- `mira.with({ userId, anonymousId, consent, context })`: a client that fills in these values
+  for every event, sharing the queue and the delivery.
+- `flushDeadlineMs` (default 30 s): what one flush may spend on a failing batch. A batch given up
+  leaves the network alone for 30 s; the other events wait in the queue meanwhile, and
+  `shutdown()` reports those still waiting as `dropped`.
+- `maxRetryAfterMs` (default 30 s): a longer `Retry-After` is not waited for; the batch is
+  reported instead, and `deletePerson` throws its retryable error at once.
+- `$non_interaction` on typed events: `properties` of `TrackInput` take it for every event of an
+  `EventMap`, also one declared without properties.
+- `context.app.namespace`, and the types `ContextInput`, `Scope`, `Fetch`, `TrackProperties`,
+  `NonInteraction`, `ExternalIds`, `CustomIdType` and `OrderItem`.
+
+### Changed
+
+- Requires `@mirafive/protocol` 2.7.0.
+- `userId`, `anonymousId`, `groupId`, `entryId`, `refundOf`, `product` and `subscription.id` over
+  200 characters refuse the event instead of being cut: the ingest refuses them too, and a cut id
+  is someone else's. Event names with control characters, amounts over 10^15, an unknown
+  `entryKind` or `subscription.interval` and a `subscription.intervalCount` outside 1 to 36 are
+  reported instead of being sent and rejected.
+- Context strings are cut to the ingest's limits (`userAgent` 1024, `page.url` and `referrer`
+  4096, `title` and `app.*` 2048, `locale` 35, `timezone` 64); an IP address over 45 characters
+  is dropped and reported.
+- `fetch` takes any `(url, init) => Promise<Response>`, and the global `fetch` is looked up on
+  every request instead of being bound when the client is made.
+
+### Fixed
+
+- `flushAt: NaN` no longer makes `flush()` loop forever, and `maxRetries: NaN` no longer retries
+  forever: an option that is not a finite number falls back to its default.
+- `touchpoint()` keeps its own fields within the 64 properties, so the ingest never rejects it for
+  too many properties. Its fields are trimmed and cut to the ingest's limits, and an unknown
+  `channel` is reported.
+- During an outage, batches no longer retry one after another for minutes each: the first batch
+  given up opens a 30 s pause.
+
 ## 2.3.2 — 2026-11-10
 
 ### Fixed

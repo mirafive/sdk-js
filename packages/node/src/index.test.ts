@@ -1,8 +1,9 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { validateEvent } from "@mirafive/protocol";
+import ids from "@mirafive/protocol/fixtures/ids.json";
 
-import { eventIdFor, Mira, type MiraError } from "./index";
+import { eventIdFor, Mira, MiraError, type Fetch } from "./index";
 
 interface Sent {
   url: string;
@@ -10,17 +11,41 @@ interface Sent {
   body: { sent_at: string; stream?: string; seq?: number; events: Record<string, any>[] };
 }
 
-/** A fake ingest: answers with the given statuses in order, then 202. */
-function fakeFetch(statuses: (number | "network")[] = []) {
+type Answer = number | "network" | Response;
+
+/** A fake ingest: answers with the given statuses or responses in order, then 202. */
+function fakeFetch(answers: Answer[] = [], onRequest?: () => void) {
   const sent: Sent[] = [];
-  const fetch = (async (url: string, init: RequestInit) => {
-    sent.push({ url, headers: new Headers(init.headers), body: JSON.parse(init.body as string) });
-    const status = statuses.shift() ?? 202;
-    if (status === "network") throw new TypeError("fetch failed");
-    return Response.json({ accepted: 1, duplicates: 0, rejected: [] }, { status });
-  }) as unknown as typeof globalThis.fetch;
+  const fetch: Fetch = async (url, init) => {
+    onRequest?.();
+    const body: Sent["body"] = JSON.parse(typeof init.body === "string" ? init.body : "{}");
+    sent.push({ url, headers: new Headers(init.headers), body });
+    const answer = answers.shift() ?? 202;
+    if (answer === "network") throw new TypeError("fetch failed");
+    if (answer instanceof Response) return answer;
+    return Response.json({ accepted: 1, duplicates: 0, rejected: [] }, { status: answer });
+  };
   return { fetch, sent, events: () => sent.flatMap((request) => request.body.events) };
 }
+
+/** The `MiraError` a promise rejects with. */
+async function rejection(promise: Promise<unknown>): Promise<MiraError> {
+  const error = await promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof MiraError)) throw new Error("expected a MiraError");
+  return error;
+}
+
+// No waits between retries: full jitter with a random number of 0.
+beforeEach(() => {
+  spyOn(Math, "random").mockReturnValue(0);
+});
+
+afterEach(() => {
+  mock.restore();
+});
 
 const options = { secretKey: "mira_sk_test_1", host: "https://ingest.example" };
 
@@ -65,7 +90,6 @@ describe("Mira (server)", () => {
   });
 
   test("retries with the same event ids, then gives up after maxRetries", async () => {
-    spyOn(Math, "random").mockReturnValue(0);
     const fake = fakeFetch([503, "network", 429]);
     const mira = new Mira({ ...options, fetch: fake.fetch });
     mira.track({ event: "retry_me" });
@@ -88,7 +112,6 @@ describe("Mira (server)", () => {
   });
 
   test("numbers batches per client, and a retry keeps its number and its events", async () => {
-    spyOn(Math, "random").mockReturnValue(0);
     const fake = fakeFetch([503, 400]);
     const mira = new Mira({ ...options, fetch: fake.fetch, flushAt: 2, onError: () => {} });
     for (const event of ["a", "b", "c", "d", "e"]) mira.track({ event });
@@ -208,7 +231,7 @@ describe("Mira (server)", () => {
     expect(validateEvent(code)).toEqual([]);
   });
 
-  test("revenue sends subscription payments and refunds in the wire format, without the deprecated fee and tax", async () => {
+  test("revenue sends subscription payments and refunds in the wire format, without the deprecated fee", async () => {
     const fake = fakeFetch();
     const mira = new Mira({ ...options, fetch: fake.fetch });
     mira.revenue({
@@ -235,11 +258,21 @@ describe("Mira (server)", () => {
       amount: 999,
       currency: "EUR",
       entry_id: "revenuecat:txn_1",
+      tax: 160,
       product: "premium_monthly",
       subscription: { id: "sub_1", interval_count: 1, period_start: "2026-11-01T10:00:00.000Z" },
     });
     expect(refund?.revenue).toMatchObject({ kind: "refund", refund_of: "revenuecat:txn_1" });
     for (const event of [payment, refund]) expect(validateEvent(event)).toEqual([]);
+  });
+
+  test("a refused event names the eventId it was given", async () => {
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fakeFetch().fetch, onError: (e) => errors.push(e) });
+    const eventId = await eventIdFor("order:7:paid");
+    mira.revenue({ amount: 1.5, currency: "EUR", eventId });
+    mira.revenue({ amount: 1.5, currency: "EUR" });
+    expect(errors.map((error) => error.eventIds)).toEqual([[eventId], []]);
   });
 
   test("invalid input goes to onError, never throws", () => {
@@ -323,7 +356,7 @@ describe("Mira (server)", () => {
         revenuecat_app_user: "",
         shopify_customer: "x".repeat(201),
         // Not a known type: a caller without TypeScript could pass anything.
-        ...({ hubspot_contact: "1" } as Record<string, string>),
+        ...JSON.parse('{ "hubspot_contact": "1" }'),
       },
     });
     mira.identify({ userId: "u2", externalIds: { shopware_customer: "  " } });
@@ -371,12 +404,12 @@ describe("Mira (server)", () => {
 /** A fake ingest for `DELETE /v1/persons/:userId`: answers with the given responses in order. */
 function fakeErase(answers: (Response | "network")[]) {
   const sent: { url: string; method: string; headers: Headers }[] = [];
-  const fetch = (async (url: string, init: RequestInit) => {
+  const fetch: Fetch = async (url, init) => {
     sent.push({ url, method: init.method ?? "GET", headers: new Headers(init.headers) });
     const answer = answers.shift() ?? Response.json({ error: "none_left" }, { status: 500 });
     if (answer === "network") throw new TypeError("fetch failed");
     return answer;
-  }) as unknown as typeof globalThis.fetch;
+  };
   return { fetch, sent };
 }
 
@@ -414,7 +447,7 @@ describe("deletePerson", () => {
       Response.json({ error: "rate_limited" }, { status: 429, headers: { "retry-after": "0" } }),
     ]);
     const mira = new Mira({ ...options, fetch: fake.fetch });
-    const error = (await mira.deletePerson("u1", { maxRetries: 0 }).catch((e) => e)) as MiraError;
+    const error = await rejection(mira.deletePerson("u1", { maxRetries: 0 }));
     expect(error).toMatchObject({ name: "MiraError", code: "rate_limited", status: 429 });
     expect(error.retryable).toBe(true);
   });
@@ -427,7 +460,7 @@ describe("deletePerson", () => {
     ] as const) {
       const fake = fakeErase([Response.json({ error }, { status })]);
       const mira = new Mira({ ...options, fetch: fake.fetch });
-      const thrown = (await mira.deletePerson("u1").catch((e) => e)) as MiraError;
+      const thrown = await rejection(mira.deletePerson("u1"));
       expect(thrown).toMatchObject({ code, status });
       expect(thrown.message).toContain(error);
       expect(thrown.retryable).toBe(false);
@@ -439,7 +472,7 @@ describe("deletePerson", () => {
     const secret = "ada@example.com";
     const fake = fakeErase(["network", Response.json({ ok: true })]);
     const mira = new Mira({ ...options, fetch: fake.fetch });
-    const error = (await mira.deletePerson(secret, { maxRetries: 1 }).catch((e) => e)) as MiraError;
+    const error = await rejection(mira.deletePerson(secret, { maxRetries: 1 }));
     expect(error.message).not.toContain(secret);
     expect(error.message).not.toContain(encodeURIComponent(secret));
   });
@@ -447,7 +480,7 @@ describe("deletePerson", () => {
   test("an answer that is not a MIRA FIVE proof is an error, not a success", async () => {
     const fake = fakeErase([Response.json({ ok: true }), Response.json({ ok: true })]);
     const mira = new Mira({ ...options, fetch: fake.fetch });
-    const error = (await mira.deletePerson("u1", { maxRetries: 1 }).catch((e) => e)) as MiraError;
+    const error = await rejection(mira.deletePerson("u1", { maxRetries: 1 }));
     expect(error.code).toBe("unavailable");
   });
 
@@ -455,7 +488,7 @@ describe("deletePerson", () => {
     const fake = fakeErase([]);
     const mira = new Mira({ ...options, fetch: fake.fetch });
     for (const id of ["", ".", "..", "x".repeat(201)]) {
-      expect(await mira.deletePerson(id).catch((e) => (e as MiraError).code)).toBe("invalid_input");
+      expect((await rejection(mira.deletePerson(id))).code).toBe("invalid_input");
     }
     const errors: MiraError[] = [];
     const pub = new Mira({
@@ -464,9 +497,404 @@ describe("deletePerson", () => {
       fetch: fake.fetch,
       onError: (e) => errors.push(e),
     });
-    expect(await pub.deletePerson("u1").catch((e) => (e as MiraError).code)).toBe("config");
+    expect((await rejection(pub.deletePerson("u1"))).code).toBe("config");
     const off = new Mira({ ...options, enabled: false, fetch: fake.fetch });
-    expect(await off.deletePerson("u1").catch((e) => (e as MiraError).code)).toBe("config");
+    expect((await rejection(off.deletePerson("u1"))).code).toBe("config");
     expect(fake.sent).toHaveLength(0);
   });
+});
+
+/** A clock the tests move by hand: the deadline and the breaker read `Date.now`. */
+function fixedClock(start = Date.parse("2026-11-30T12:00:00Z")) {
+  let now = start;
+  spyOn(Date, "now").mockImplementation(() => now);
+  return {
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+describe("delivery limits", () => {
+  test("options that are not finite numbers fall back to the defaults", async () => {
+    const fake = fakeFetch(["network"]);
+    const errors: MiraError[] = [];
+    const mira = new Mira({
+      ...options,
+      fetch: fake.fetch,
+      flushAt: Number.NaN,
+      maxRetries: Number.NaN,
+      timeoutMs: -1,
+      flushIntervalMs: Number.POSITIVE_INFINITY,
+      flushDeadlineMs: Number.NaN,
+      onError: (error) => errors.push(error),
+    });
+    for (const event of ["a", "b", "c"]) mira.track({ event });
+    await mira.shutdown();
+    // One batch (flushAt 50), retried once after the network error (maxRetries 5).
+    expect(fake.sent.map((request) => request.body.events.length)).toEqual([3, 3]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a Retry-After longer than maxRetryAfterMs is not waited for, in seconds or as a date", async () => {
+    fixedClock();
+    const date = new Date(Date.now() + 3_600_000).toUTCString();
+    for (const header of ["3600", date]) {
+      const fake = fakeFetch([
+        Response.json({}, { status: 503, headers: { "retry-after": header } }),
+      ]);
+      const errors: MiraError[] = [];
+      const mira = new Mira({ ...options, fetch: fake.fetch, onError: (e) => errors.push(e) });
+      mira.track({ event: "x" });
+      await mira.flush();
+      expect(fake.sent).toHaveLength(1);
+      expect(errors.map((error) => error.message)).toEqual([
+        "MIRA FIVE: batch dropped after 1 attempt: the ingest asked to wait 3600 s",
+      ]);
+    }
+
+    const erase = fakeFetch([
+      Response.json({ error: "rate_limited" }, { status: 429, headers: { "retry-after": date } }),
+    ]);
+    const mira = new Mira({ ...options, fetch: erase.fetch });
+    const error = await rejection(mira.deletePerson("u1"));
+    expect(error).toMatchObject({ code: "rate_limited", retryable: true });
+    expect(erase.sent).toHaveLength(1);
+  });
+
+  test("a batch given up opens the breaker: the rest waits, and goes once it closes", async () => {
+    const clock = fixedClock();
+    const fake = fakeFetch(["network"]);
+    const errors: MiraError[] = [];
+    const mira = new Mira({
+      ...options,
+      fetch: fake.fetch,
+      flushAt: 1,
+      maxRetries: 0,
+      onError: (error) => errors.push(error),
+    });
+    mira.track({ event: "lost" });
+    mira.track({ event: "waits" });
+    await mira.flush();
+    expect(fake.sent.map((request) => request.body.events[0]?.event)).toEqual(["lost"]);
+    expect(errors.map((error) => error.code)).toEqual(["dropped"]);
+
+    mira.track({ event: "also_waits" });
+    await mira.flush();
+    expect(fake.sent).toHaveLength(1);
+
+    clock.advance(30_000);
+    await mira.flush();
+    expect(fake.events().map((event) => event.event)).toEqual(["lost", "waits", "also_waits"]);
+    await mira.shutdown();
+  });
+
+  test("shutdown reports what the open breaker kept back", async () => {
+    fixedClock();
+    const fake = fakeFetch(["network"]);
+    const errors: MiraError[] = [];
+    const mira = new Mira({
+      ...options,
+      fetch: fake.fetch,
+      flushAt: 1,
+      maxRetries: 0,
+      onError: (error) => errors.push(error),
+    });
+    mira.track({ event: "lost" });
+    mira.track({ event: "kept_back" });
+    await mira.shutdown();
+    expect(fake.sent).toHaveLength(1);
+    expect(errors.map((error) => [error.code, error.eventIds.length])).toEqual([
+      ["dropped", 1],
+      ["dropped", 1],
+    ]);
+  });
+
+  test("the flush deadline ends the retries of a failing batch", async () => {
+    const clock = fixedClock();
+    // Every attempt takes 20 s; the deadline is 30 s.
+    const fake = fakeFetch([503, 503, 503], () => clock.advance(20_000));
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fake.fetch, onError: (e) => errors.push(e) });
+    mira.track({ event: "slow" });
+    await mira.flush();
+    expect(fake.sent).toHaveLength(2);
+    expect(errors[0]?.message).toBe(
+      "MIRA FIVE: batch dropped after 2 attempts: the flush deadline passed",
+    );
+  });
+
+  test("a healthy batch is never dropped for the deadline", async () => {
+    const clock = fixedClock();
+    // Every request takes longer than a whole flush may: each flush still sends one batch.
+    const fake = fakeFetch([], () => clock.advance(20_000));
+    const errors: MiraError[] = [];
+    const mira = new Mira({
+      ...options,
+      fetch: fake.fetch,
+      flushAt: 1,
+      flushDeadlineMs: 10_000,
+      onError: (error) => errors.push(error),
+    });
+    for (const event of ["a", "b", "c"]) mira.track({ event });
+    await mira.shutdown();
+    expect(fake.events().map((event) => event.event)).toEqual(["a", "b", "c"]);
+    expect(errors).toEqual([]);
+  });
+
+  test("the global fetch is looked up when sending, not when the client is made", async () => {
+    const mira = new Mira(options);
+    const fake = fakeFetch();
+    const original = globalThis.fetch;
+    Reflect.set(globalThis, "fetch", fake.fetch);
+    try {
+      mira.track({ event: "late_fetch" });
+      await mira.shutdown();
+    } finally {
+      Reflect.set(globalThis, "fetch", original);
+    }
+    expect(fake.events().map((event) => event.event)).toEqual(["late_fetch"]);
+  });
+});
+
+describe("wire limits", () => {
+  test("ids are never cut: one over 200 characters refuses the event", async () => {
+    const fake = fakeFetch();
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fake.fetch, onError: (e) => errors.push(e) });
+    for (const { value } of ids.ids) mira.track({ event: "x", userId: value });
+    mira.group({ groupId: "g".repeat(201) });
+    mira.track({ event: "x", anonymousId: "a".repeat(201) });
+    mira.revenue({ amount: 1, currency: "EUR", entryId: "e".repeat(201) });
+    mira.revenue({ amount: 1, currency: "EUR", subscription: { id: "s".repeat(201) } });
+    // Plain JavaScript may pass a number, as it always could.
+    mira.track({ event: "x", userId: JSON.parse("42") });
+    await mira.shutdown();
+    expect(fake.events().map((event) => event.user_id)).toEqual([
+      ...ids.ids.filter((item) => item.accepted).map((item) => item.value),
+      "42",
+    ]);
+    expect(errors).toHaveLength(ids.ids.filter((item) => !item.accepted).length + 4);
+    expect(errors.every((error) => error.code === "invalid_input")).toBe(true);
+  });
+
+  test("deletePerson follows the shared id rules", async () => {
+    for (const item of ids.deletePerson) {
+      const fake = fakeFetch([
+        Response.json({ request_id: "r", deleted: {}, revenue_kept: 0, completed_at: "x" }),
+      ]);
+      const mira = new Mira({ ...options, fetch: fake.fetch });
+      const outcome = await mira.deletePerson(item.userId).then(
+        () => "accepted",
+        (error: unknown) => (error instanceof MiraError ? error.code : "other"),
+      );
+      expect({ name: item.name, outcome }).toEqual({
+        name: item.name,
+        outcome: item.accepted ? "accepted" : "invalid_input",
+      });
+      if (item.path) expect(fake.sent[0]?.url).toBe(`https://ingest.example${item.path}`);
+    }
+  });
+
+  test("amounts, entry kinds and subscriptions outside the wire's limits are refused", () => {
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fakeFetch().fetch, onError: (e) => errors.push(e) });
+    mira.revenue({ amount: 1e15 + 1, currency: "EUR" });
+    mira.revenue({ amount: 1, currency: "EUR", entryKind: JSON.parse('"gift"') });
+    mira.revenue({ amount: 1, currency: "EUR", subscription: { id: "s", intervalCount: 0 } });
+    mira.revenue({
+      amount: 1,
+      currency: "EUR",
+      subscription: { id: "s", interval: JSON.parse('"decade"') },
+    });
+    mira.track({ event: "line\nbreak" });
+    expect(errors.map((error) => error.message)).toEqual([
+      "MIRA FIVE: revenue: amount must be an integer in minor units (1999 for 19.99), at most 10^15 either way",
+      "MIRA FIVE: revenue: entryKind must be one of charge, subscription_payment, refund, dispute, dispute_won",
+      "MIRA FIVE: revenue: subscription.intervalCount must be an integer from 1 to 36",
+      "MIRA FIVE: revenue: subscription.interval must be one of day, week, month, year",
+      "MIRA FIVE: track: event names have at most 120 characters and no control characters",
+    ]);
+  });
+
+  test("context strings are cut to the wire's limits, and an overlong IP is dropped", async () => {
+    const fake = fakeFetch();
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fake.fetch, onError: (e) => errors.push(e) });
+    mira.track({
+      event: "x",
+      context: {
+        ip: "1".repeat(46),
+        userAgent: "u".repeat(2000),
+        page: { url: "https://a.example/".padEnd(5000, "p"), title: "t".repeat(3000) },
+        app: { name: "n".repeat(3000), namespace: "com.example.app" },
+        locale: "l".repeat(40),
+        timezone: "z".repeat(70),
+      },
+    });
+    await mira.shutdown();
+    const [event] = fake.events();
+    expect(validateEvent(event)).toEqual([]);
+    expect(event?.context).toMatchObject({
+      user_agent: "u".repeat(1024),
+      app: { name: "n".repeat(2048), namespace: "com.example.app" },
+      locale: "l".repeat(35),
+      timezone: "z".repeat(64),
+    });
+    expect(event?.context.page.url).toHaveLength(4096);
+    expect(event?.context.ip).toBeUndefined();
+    expect(errors.map((error) => error.message)).toEqual([
+      "MIRA FIVE: report_exported: context.ip dropped (at most 45 characters)".replace(
+        "report_exported",
+        "x",
+      ),
+    ]);
+  });
+
+  test("a touchpoint's own fields always fit within the 64 properties", async () => {
+    const fake = fakeFetch();
+    const mira = new Mira({ ...options, fetch: fake.fetch });
+    const many = Object.fromEntries(Array.from({ length: 70 }, (_, index) => [`k${index}`, index]));
+    mira.touchpoint({
+      kind: "offline",
+      userId: "u1",
+      source: `  ${"s".repeat(250)}  `,
+      medium: "fair",
+      campaign: "   ",
+      code: "C1",
+      properties: many,
+    });
+    await mira.shutdown();
+    const [event] = fake.events();
+    expect(Object.keys(event?.properties ?? {})).toHaveLength(64);
+    expect(event?.properties).toMatchObject({
+      kind: "offline",
+      source: "s".repeat(200),
+      medium: "fair",
+      code: "C1",
+    });
+    expect(event?.properties).not.toHaveProperty("campaign");
+    expect(validateEvent(event)).toEqual([]);
+  });
+});
+
+describe("order details and custom ids", () => {
+  test("revenue sends the order's tax, shipping, discount and lines", async () => {
+    const fake = fakeFetch();
+    const mira = new Mira({ ...options, fetch: fake.fetch });
+    mira.revenue({
+      userId: "u1",
+      amount: 4900,
+      currency: "EUR",
+      tax: 782,
+      shipping: 490,
+      discount: 500,
+      items: [
+        { product: " SKU-LIFETIME ", variant: "", quantity: 2, price: 2455 },
+        { product: "SKU-CARD", price: 0 },
+      ],
+    });
+    await mira.shutdown();
+    const [event] = fake.events();
+    expect(event?.revenue).toEqual({
+      amount: 4900,
+      currency: "EUR",
+      tax: 782,
+      shipping: 490,
+      discount: 500,
+      items: [
+        { product: "SKU-LIFETIME", quantity: 2, price: 2455 },
+        { product: "SKU-CARD", price: 0 },
+      ],
+    });
+    expect(validateEvent(event)).toEqual([]);
+  });
+
+  test("a broken order detail is reported and the money is sent without the order", async () => {
+    const fake = fakeFetch();
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fake.fetch, onError: (e) => errors.push(e) });
+    mira.revenue({
+      amount: 4900,
+      currency: "EUR",
+      tax: 782,
+      items: [{ product: "SKU", quantity: 0, price: 100 }],
+    });
+    await mira.shutdown();
+    expect(fake.events()[0]?.revenue).toEqual({ amount: 4900, currency: "EUR" });
+    expect(errors.map((error) => error.message)).toEqual([
+      "MIRA FIVE: revenue: items.0.quantity must be an integer from 1 to 1000000; the order details were dropped, the revenue is sent",
+    ]);
+  });
+
+  test("identify sends custom external ids and reports the ones it drops", async () => {
+    const fake = fakeFetch();
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fake.fetch, onError: (e) => errors.push(e) });
+    mira.identify({
+      userId: "u1",
+      externalIds: {
+        stripe_customer: "cus_1",
+        "custom:hubspot": " 12345 ",
+        "custom:HubSpot": "1",
+        ...JSON.parse('{ "custom:crm": 7 }'),
+      },
+    });
+    await mira.shutdown();
+    const [event] = fake.events();
+    expect(event?.external_ids).toEqual({ stripe_customer: "cus_1", "custom:hubspot": " 12345 " });
+    expect(validateEvent(event)).toEqual([]);
+    expect(errors.map((error) => error.message.slice(0, 46))).toEqual([
+      "MIRA FIVE: identify: external id custom:HubSpo",
+      "MIRA FIVE: identify: external id custom:crm dr",
+    ]);
+  });
+});
+
+describe("with()", () => {
+  test("fills in its values, lets each call win, and shares the queue", async () => {
+    const fake = fakeFetch();
+    const mira = new Mira({ ...options, fetch: fake.fetch });
+    const request = mira.with({
+      userId: "u1",
+      consent: { analytics: true },
+      context: { ip: "203.0.113.9", locale: "de-DE" },
+    });
+    request.track({ event: "scoped" });
+    request.track({ event: "own", userId: "u2", context: { locale: "en-GB" } });
+    request.with({ anonymousId: "a1" }).touchpoint({ kind: "survey", source: "podcast" });
+    mira.track({ event: "unscoped" });
+    await mira.shutdown();
+    expect(fake.sent).toHaveLength(1);
+    const [scoped, own, touchpoint, unscoped] = fake.events();
+    expect(scoped).toMatchObject({
+      user_id: "u1",
+      consent: { analytics: "granted" },
+      context: { ip: "203.0.113.9", locale: "de-DE" },
+    });
+    expect(own).toMatchObject({ user_id: "u2", context: { ip: "203.0.113.9", locale: "en-GB" } });
+    expect(touchpoint).toMatchObject({ user_id: "u1", anonymous_id: "a1" });
+    expect(unscoped?.user_id).toBeUndefined();
+    expect(unscoped?.consent).toBe("not_applicable");
+  });
+
+  test("a scope is shut down with its client", async () => {
+    const errors: MiraError[] = [];
+    const mira = new Mira({ ...options, fetch: fakeFetch().fetch, onError: (e) => errors.push(e) });
+    const scope = mira.with({ userId: "u1" });
+    await mira.shutdown();
+    scope.track({ event: "late" });
+    expect(errors.map((error) => error.code)).toEqual(["shut_down"]);
+  });
+});
+
+test("typed events take $non_interaction", () => {
+  const mira = new Mira<{ synced: undefined; exported: { format: "csv" | "pdf" } }>({
+    ...options,
+    enabled: false,
+  });
+  mira.track({ event: "synced", properties: { $non_interaction: true } });
+  mira.track({ event: "exported", properties: { format: "csv", $non_interaction: true } });
+  // @ts-expect-error: not a format
+  mira.track({ event: "exported", properties: { format: "doc" } });
 });

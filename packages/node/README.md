@@ -38,7 +38,10 @@ mira.identify({
   userId: "user_42",
   traits: { email: "ada@example.com", plan: "pro" },
   // The same person in other systems, so connectors link their money to this user:
-  externalIds: { stripe_customer: "cus_123" }, // also revenuecat_app_user, shopify_customer, shopware_customer
+  externalIds: {
+    stripe_customer: "cus_123", // also revenuecat_app_user, shopify_customer, shopware_customer
+    "custom:hubspot": "12345", // up to 10 of your own: custom: and a lowercase slug
+  },
 });
 
 mira.group({ groupId: "acme", userId: "user_42", traits: { name: "Acme GmbH", seats: 12 } });
@@ -92,6 +95,21 @@ mira.revenue({
   subscription: { id: "sub_42", interval: "month" }, // pays from now for one month
 });
 
+// An order with its details: tax and shipping included in amount, the discount already taken off.
+mira.revenue({
+  userId: "user_42",
+  amount: 4900,
+  currency: "EUR",
+  entryId: "shop:order_123",
+  tax: 782,
+  shipping: 490,
+  discount: 500,
+  items: [
+    { product: "SKU-1", variant: "gift", quantity: 2, price: 2455 }, // price of one, tax included
+    { product: "SKU-2", price: 0 },
+  ],
+});
+
 // A refund takes the money back, and the credit of the channels that earned it.
 mira.revenue({
   userId: "user_42",
@@ -105,6 +123,9 @@ mira.revenue({
 
 - **`entryKind`:** `charge` (one-time, the default), `subscription_payment` (the default with
   `subscription`), `refund` (the default for a negative amount), `dispute` and `dispute_won`.
+- **Order details:** `tax`, `shipping` and `discount` in minor units, and up to 100 `items`
+  (`product`, `variant`, `quantity`, `price`). A broken detail is reported and the order details
+  are dropped; the money is still sent.
 - **MRR** comes from subscription payments and the period each pays for (`interval`, `intervalCount`, or `periodStart` and `periodEnd`).
 - **Attribution:** a subscription payment inherits the credits of the person's acquisition (their
   first conversion, sign-up, trial or first purchase, set per project), a refund those of the
@@ -115,12 +136,18 @@ mira.revenue({
 - **Batching:** a request goes out when `flushAt` events are waiting or every `flushIntervalMs`.
   The timer does not keep the process alive; call `shutdown()` (or use `await using`) before exit.
 - **Retries:** network errors, 5xx, 408 and 429 are retried up to `maxRetries` times with
-  exponential backoff and jitter, honouring `retry-after`, always with the same event ids. Other
-  4xx answers are final.
+  exponential backoff and jitter, honouring `retry-after` (seconds or a date) up to
+  `maxRetryAfterMs`, always with the same event ids. Other 4xx answers are final. One flush spends
+  at most `flushDeadlineMs` on a failing batch; a batch given up leaves the network alone for 30 s,
+  and the other events wait in the queue until then (`shutdown()` reports what is still waiting).
 - **Sequence numbers:** every batch carries a random `stream` id per `Mira` instance and a `seq`
   from 1 (a retry keeps its number), so the server can count lost batches.
+- **Limits:** ids (`userId`, `anonymousId`, `groupId`, `entryId`, `refundOf`, `product`,
+  `subscription.id`) are sent exactly as given; one over 200 characters refuses the event instead
+  of being cut, since a shorter id is someone else's. Context strings are cut to the ingest's
+  limits, and a touchpoint's own fields always fit within the 64 properties.
 - **Context:** besides `ip`, `userAgent` and `page`, `context` takes `app` (`name`, `version`,
-  `build`), `locale`, `timezone` and `location` (`{ latitude, longitude }`, only one your app
+  `build`, `namespace`), `locale`, `timezone` and `location` (`{ latitude, longitude }`, only one your app
   already has and only with analytics consent; MIRA rounds it to 2 decimals). An invalid location
   is dropped and reported; the event still goes out.
 - **Once only:** pass `eventId` to report one fact from several places (browser and server, or a
@@ -148,8 +175,10 @@ mira.revenue({
 | `enabled`         | `true`                                             | `false` sends nothing and needs no key; input is still checked. For tests and local runs. |
 | `flushAt`         | `50`                                               | Send when this many events wait (at most 100).                                            |
 | `flushIntervalMs` | `2000`                                             | Send waiting events at least this often.                                                  |
-| `maxRetries`      | `5`                                                | Retries per batch for network errors, 408, 429 and 5xx.                                   |
+| `maxRetries`      | `5`                                                | Retries per batch for network errors, 408, 429 and 5xx (at most 10).                      |
 | `timeoutMs`       | `10000`                                            | Per request.                                                                              |
+| `flushDeadlineMs` | `30000`                                            | What one flush may spend on a failing batch's attempts and waits together.                |
+| `maxRetryAfterMs` | `30000`                                            | A longer `retry-after` is not waited for: the batch is reported instead.                  |
 | `onError`         | `console.error`                                    | Receives every `MiraError`.                                                               |
 | `fetch`           | global `fetch`                                     | For tests and proxies.                                                                    |
 
@@ -188,11 +217,25 @@ the id you send in events.
   reports them as `rejected`, reason `erased`). Stop sending them from your side.
 - Needs the secret key; `mira_pk_…` is refused. Server only.
 
+An option that is not a finite number (`NaN`, `Infinity`) falls back to its default.
+
+## Per request: `with()`
+
+```ts
+const scoped = mira.with({ userId: session.userId, context: { ip: request.ip } });
+scoped.track({ event: "report_exported" }); // with userId and the IP
+```
+
+A scoped client fills in `userId`, `anonymousId`, `consent` and `context` for every event; each
+call's own values win, and `context` is merged. It shares the queue and the delivery with `mira`.
+
 ## Typed events
 
 ```ts
 const mira = new Mira<{ report_exported: { format: "csv" | "pdf" } }>();
 mira.track({ event: "report_exported", userId: "user_42", properties: { format: "csv" } });
+// `$non_interaction: true` marks an event the person did not cause: it starts no visit.
+mira.track({ event: "report_exported", properties: { format: "pdf", $non_interaction: true } });
 ```
 
 ## Serverless and edge

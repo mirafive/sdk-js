@@ -7,8 +7,11 @@
  */
 import {
   backoffMs,
+  billingIntervals,
   cleanExternalIds,
+  cleanOrder,
   cleanProperties,
+  cutText,
   DEFAULT_HOST,
   isUuid,
   keyKind,
@@ -16,16 +19,19 @@ import {
   personErasurePath,
   retryable,
   retryAfterMs,
+  revenueKinds,
   toConsent,
+  touchpointChannels,
   touchpointKinds,
   trimHost,
   uuidv7,
-  type BatchResult,
   type BillingInterval,
   type ConsentInput as PurposeInput,
   type EventContext,
-  type ExternalIdType,
+  type ExternalIds,
+  type OrderItem,
   type PersonErasure,
+  type Revenue,
   type RevenueKind,
   type TouchpointChannel,
   type TouchpointKind,
@@ -37,7 +43,10 @@ import { VERSION } from "./version";
 export { eventIdFor, uuidv7 } from "@mirafive/protocol";
 export type {
   BillingInterval,
+  CustomIdType,
+  ExternalIds,
   ExternalIdType,
+  OrderItem,
   PersonErasure,
   PersonErasureError,
   RevenueKind,
@@ -50,12 +59,19 @@ export const LIBRARY = { name: "@mirafive/node", version: VERSION } as const;
 
 /** Events kept in memory while the ingest is unreachable; the oldest are dropped beyond this. */
 const MAX_QUEUE = 10_000;
+/** After a batch failed for good, how long the network is left alone (see `flushDeadlineMs`). */
+const BREAKER_MS = 30_000;
+/** The longest a timer can wait in every runtime (a signed 32-bit number of milliseconds). */
+const MAX_DELAY_MS = 2_147_483_647;
 
 /**
  * Your events and their properties, for autocomplete and type checks:
  * `new Mira<{ report_exported: { format: "csv" | "pdf" } }>()`.
  */
 export type EventMap = Record<string, Record<string, unknown> | undefined>;
+
+/** The `fetch` the client sends with: the global one, or yours (tests, proxies). */
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface MiraOptions {
   /**
@@ -67,32 +83,40 @@ export interface MiraOptions {
   host?: string;
   /** `false` sends nothing and needs no key; input is still checked. For tests and local runs. */
   enabled?: boolean;
-  /** Send as soon as this many events are waiting (at most 100 per request). Default 50. */
+  /** Send as soon as this many events are waiting, 1 to 100 per request. Default 50. */
   flushAt?: number;
   /** Send waiting events at least this often. Default 2000 ms. */
   flushIntervalMs?: number;
-  /** Retries per batch on network errors, 408, 429 and 5xx. Default 5. */
+  /** Retries per batch on network errors, 408, 429 and 5xx, 0 to 10. Default 5. */
   maxRetries?: number;
   /** Timeout per request. Default 10 000 ms. */
   timeoutMs?: number;
+  /**
+   * What one flush may spend on attempts and waits together. A batch whose retries would pass it
+   * is reported as dropped, like one whose retries are used up; then the network is left alone
+   * for 30 s and the other events wait in the queue. Default 30 000 ms.
+   */
+  flushDeadlineMs?: number;
+  /** A longer `Retry-After` is not waited for: the batch is reported instead. Default 30 000 ms. */
+  maxRetryAfterMs?: number;
   /** Receives every problem. Default: `console.error`. The event methods never throw. */
   onError?: (error: MiraError) => void;
-  /** A custom `fetch` (tests, proxies). Default: the global one. */
-  fetch?: typeof fetch;
+  /** A custom `fetch` (tests, proxies). Default: the global one, looked up on every request. */
+  fetch?: Fetch;
 }
 
 /**
  * What went wrong, for `onError`:
  * - `config`: a missing or wrong key, the client cannot send
- * - `invalid_input`: an event was not queued; `message` says which field
+ * - `invalid_input`: an event was not queued, or one of its details was dropped; `message` says which field
  * - `rejected`: the ingest refused single events of a batch (see `eventIds`)
  * - `dropped`: a batch was given up after retries or refused as a whole (`status`)
  * - `queue_full`: the ingest was unreachable for long; the oldest events were dropped
  * - `shut_down`: an event arrived after `shutdown()`
  *
- * Only `deletePerson` throws, with `config` (the key is missing, wrong or public: do not retry),
- * `invalid_input` (the user id is not usable: do not retry), `rate_limited` and `unavailable`
- * (the ingest or the network failed: retry later, see `MiraError.retryable`).
+ * `checkConnection` and `deletePerson` throw, with `config` (the key is missing, wrong or public:
+ * do not retry), `invalid_input` (the user id is not usable: do not retry), `rate_limited` and
+ * `unavailable` (the ingest or the network failed: retry later, see `MiraError.retryable`).
  */
 export type MiraErrorCode =
   | "config"
@@ -131,7 +155,7 @@ export class MiraError extends Error {
 
 /** Options of `deletePerson`. */
 export interface DeletePersonOptions {
-  /** Retries on network errors, 408, 429 and 5xx (the erasure is idempotent). Default 2. */
+  /** Retries on network errors, 408, 429 and 5xx (the erasure is idempotent), 0 to 10. Default 2. */
   maxRetries?: number;
 }
 
@@ -144,9 +168,28 @@ export type ConsentInput = "not_applicable" | { analytics: PurposeInput; marketi
 /** When something happened. Past values are fine with a secret key (backfills). */
 export type TimeInput = Date | string | number;
 
+/** What the end user's request tells about where and how the event happened. */
+export interface ContextInput {
+  /** The end user's IP, for geo. Used at ingest and never stored. */
+  ip?: string;
+  /** The end user's user agent, for the device. */
+  userAgent?: string;
+  page?: { url?: string; referrer?: string; title?: string };
+  /** Your app's name and version, for events from an app backend. */
+  app?: { name?: string; version?: string; build?: string; namespace?: string };
+  /** The end user's locale (`de-DE`) and IANA time zone (`Europe/Berlin`). */
+  locale?: string;
+  timezone?: string;
+  /** A location your app already has. Only with analytics consent; rounded to about 1 km. */
+  location?: { latitude: number; longitude: number };
+}
+
 /** Fields every event takes. */
 export interface Common {
-  /** Your user id. Pseudonymous: your own id, never an email address. */
+  /**
+   * Your user id. Pseudonymous: your own id, never an email address. Sent exactly as given; one
+   * over 200 characters refuses the event, since a shorter id would be someone else's.
+   */
   userId?: string;
   /**
    * The browser's anonymous id (`mira.anonymousId` in `@mirafive/web`), so this server event
@@ -160,43 +203,54 @@ export interface Common {
   eventId?: string;
   timestamp?: TimeInput;
   consent?: ConsentInput;
-  context?: {
-    /** The end user's IP, for geo. Used at ingest and never stored. */
-    ip?: string;
-    /** The end user's user agent, for the device. */
-    userAgent?: string;
-    page?: { url?: string; referrer?: string; title?: string };
-    /** Your app's name and version, for events from an app backend. */
-    app?: { name?: string; version?: string; build?: string };
-    /** The end user's locale (`de-DE`) and IANA time zone (`Europe/Berlin`). */
-    locale?: string;
-    timezone?: string;
-    /** A location your app already has. Only with analytics consent; rounded to about 1 km. */
-    location?: { latitude: number; longitude: number };
-  };
+  context?: ContextInput;
 }
+
+/** Values a scoped client (`mira.with(...)`) fills in for every event. */
+export interface Scope {
+  userId?: string;
+  anonymousId?: string;
+  consent?: ConsentInput;
+  /** Merged with each call's own context, which wins. */
+  context?: ContextInput;
+}
+
+/** `$non_interaction: true` marks an event the person did not cause: it starts no visit. */
+export interface NonInteraction {
+  $non_interaction?: boolean;
+}
+
+/** An event's properties as `Events` declares them, plus `$non_interaction`. */
+export type TrackProperties<Properties> = [Properties] extends [undefined]
+  ? NonInteraction
+  : NonNullable<Properties> & NonInteraction;
 
 export type TrackInput<
   Events extends EventMap = EventMap,
   Name extends keyof Events & string = keyof Events & string,
-> = Common & { event: Name; properties?: Events[Name] };
+> = Common & { event: Name; properties?: TrackProperties<Events[Name]> };
 
 export interface IdentifyInput extends Common {
   userId: string;
   /** Traits such as `plan`. PII traits (`email`, `name`, `phone`, …) are encrypted at rest. */
   traits?: Record<string, unknown>;
-  /** The person's ids in other systems, so connectors link their money to this user. */
-  externalIds?: Partial<Record<ExternalIdType, string>>;
+  /**
+   * The person's ids in other systems, so connectors link their money to this user:
+   * `stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`, and up to
+   * 10 of your own as `custom:` and a lowercase slug (`custom:hubspot`). Unusable ones are
+   * reported and dropped.
+   */
+  externalIds?: ExternalIds;
 }
 
 export interface GroupInput extends Common {
-  /** The company or account, for B2B. */
+  /** The company or account, for B2B. At most 200 characters. */
   groupId: string;
   traits?: Record<string, unknown>;
 }
 
 export interface RevenueInput extends Common {
-  /** Integer minor units: `1999` is 19.99 EUR, `500` is 500 JPY. */
+  /** Integer minor units, tax included: `1999` is 19.99 EUR, `500` is 500 JPY. At most 10^15. */
   amount: number;
   /** ISO 4217, for example `EUR`. */
   currency: string;
@@ -212,8 +266,18 @@ export interface RevenueInput extends Common {
   entryKind?: RevenueKind;
   /** @deprecated Not sent since 2.2.0: MIRA FIVE counts what the customer paid. Removed in 3.0.0. */
   fee?: number;
-  /** @deprecated Not sent since 2.2.0: MIRA FIVE counts what the customer paid. Removed in 3.0.0. */
+  /** The tax (VAT) included in `amount`, in minor units, 0 or more. An order detail. */
   tax?: number;
+  /** The shipping included in `amount`, in minor units, 0 or more. */
+  shipping?: number;
+  /** The discount already taken off `amount`, in minor units, 0 or more. */
+  discount?: number;
+  /**
+   * The order's lines, at most 100: `product` (id or SKU), `variant`, `quantity` (default 1) and
+   * `price`, the price of one in minor units, tax included, before the order's discount. A broken
+   * order detail is reported and every order detail is dropped; the money is still sent.
+   */
+  items?: OrderItem[];
   /** For a refund or dispute: the `entryId` of the money it takes back. */
   refundOf?: string;
   /** The product or plan, for example `premium_monthly`. */
@@ -223,7 +287,7 @@ export interface RevenueInput extends Common {
     id: string;
     /** Default `month`. */
     interval?: BillingInterval;
-    /** Default 1: `{ interval: "month", intervalCount: 3 }` bills quarterly. */
+    /** Default 1: `{ interval: "month", intervalCount: 3 }` bills quarterly. 1 to 36. */
     intervalCount?: number;
     /** Default: the event's time and one interval later. */
     periodStart?: TimeInput;
@@ -261,6 +325,24 @@ export interface TouchpointInput extends Common {
 
 type QueuedEvent = WireEvent & { event_id: string };
 
+/** The buffer and delivery state a client shares with every scope made by `with()`. */
+interface State {
+  queue: QueuedEvent[];
+  timer: ReturnType<typeof setTimeout> | undefined;
+  /** The running flush; flushes are serialised so batches keep their order. */
+  flushing: Promise<void>;
+  closed: boolean;
+  seq: number;
+  /** Until when the network is left alone after a failed batch (epoch ms). */
+  openUntil: number;
+}
+
+/** A whole number within bounds, or the fallback for anything else (NaN, Infinity, a string). */
+function bounded(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(Math.max(min, Math.floor(value)), max);
+}
+
 function toIso(value: TimeInput | undefined): string {
   if (value === undefined) return new Date().toISOString();
   const date = value instanceof Date ? value : new Date(value);
@@ -270,17 +352,78 @@ function toIso(value: TimeInput | undefined): string {
   return date.toISOString();
 }
 
-const validLocation = (value: { latitude: number; longitude: number }) =>
+const validLocation = (value: { latitude: unknown; longitude: unknown }) =>
+  typeof value.latitude === "number" &&
+  typeof value.longitude === "number" &&
   Number.isFinite(value.latitude) &&
   Number.isFinite(value.longitude) &&
   Math.abs(value.latitude) <= 90 &&
   Math.abs(value.longitude) <= 180;
 
+/**
+ * An id as the ingest takes it: never trimmed or cut, since a changed id is someone else's.
+ * Counted in UTF-16 code units, never fewer than the ingest counts.
+ */
+function id(event: string, field: string, given: unknown): string | undefined {
+  // Plain JavaScript callers may pass a numeric id, as they always could.
+  const value = typeof given === "number" && Number.isFinite(given) ? String(given) : given;
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || value.length > LIMITS.idLength) {
+    throw new MiraError(
+      "invalid_input",
+      `${event}: ${field} must be a string of at most ${LIMITS.idLength} characters`,
+    );
+  }
+  return value;
+}
+
+/** Text as the ingest takes it, cut to its limit; anything else is left out. */
+const text = (value: unknown, max: number) =>
+  typeof value === "string" && value ? cutText(value, max) : undefined;
+
+function texts<Key extends string>(
+  value: unknown,
+  limits: Record<Key, number>,
+): Partial<Record<Key, string>> | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const part: Partial<Record<Key, string>> = {};
+  let found = false;
+  for (const [key, max] of Object.entries<number>(limits)) {
+    const cut = text(Reflect.get(value, key), max);
+    if (cut === undefined) continue;
+    Object.assign(part, { [key]: cut });
+    found = true;
+  }
+  return found ? part : undefined;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const oneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
+  values.some((known) => known === value);
+
+/** The `BatchResult` fields a client reads, from an answer body of any shape. */
+function rejectedOf(body: unknown): { index: number; reason: string }[] {
+  const list = isRecord(body) ? body.rejected : undefined;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item: unknown) =>
+    isRecord(item) && typeof item.index === "number"
+      ? [{ index: item.index, reason: String(item.reason) }]
+      : [],
+  );
+}
+
+function isErasure(body: unknown): body is PersonErasure {
+  return isRecord(body) && typeof body.request_id === "string" && isRecord(body.deleted);
+}
+
 /** Environment variables where the runtime has them (Node, Bun, Deno, Convex), else undefined. */
 function env(name: string): string | undefined {
-  const process = (globalThis as { process?: { env?: Record<string, string | undefined> } })
-    .process;
-  return process?.env?.[name] || undefined;
+  const process: unknown = Reflect.get(globalThis, "process");
+  const vars: unknown = isRecord(process) ? process.env : undefined;
+  const value: unknown = isRecord(vars) ? vars[name] : undefined;
+  return typeof value === "string" && value ? value : undefined;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -305,28 +448,35 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
   private readonly flushIntervalMs: number;
   private readonly maxRetries: number;
   private readonly timeoutMs: number;
+  private readonly flushDeadlineMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly onError: (error: MiraError) => void;
-  private readonly fetch: typeof fetch;
-
-  private queue: QueuedEvent[] = [];
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  /** The running flush; flushes are serialised so batches keep their order. */
-  private flushing: Promise<void> = Promise.resolve();
-  private closed = false;
+  private readonly customFetch: Fetch | undefined;
+  private readonly state: State = {
+    queue: [],
+    timer: undefined,
+    flushing: Promise.resolve(),
+    closed: false,
+    seq: 0,
+    openUntil: 0,
+  };
   /** A random stream per client, memory only, and its batch count from 1 (lost-batch detection). */
   private readonly stream = crypto.randomUUID();
-  private seq = 0;
+  /** What `with()` fills in; shared state stays in `state`. */
+  private scope: Scope = {};
 
   constructor(options: MiraOptions = {}) {
     this.key = options.secretKey ?? env("MIRAFIVE_SECRET_KEY") ?? "";
     this.host = trimHost(options.host ?? env("MIRAFIVE_HOST") ?? DEFAULT_HOST);
     this.endpoint = `${this.host}/v1/batch`;
-    this.flushAt = Math.min(Math.max(1, options.flushAt ?? 50), LIMITS.eventsPerBatch);
-    this.flushIntervalMs = Math.max(0, options.flushIntervalMs ?? 2_000);
-    this.maxRetries = Math.max(0, options.maxRetries ?? 5);
-    this.timeoutMs = options.timeoutMs ?? 10_000;
+    this.flushAt = bounded(options.flushAt, 50, 1, LIMITS.eventsPerBatch);
+    this.flushIntervalMs = bounded(options.flushIntervalMs, 2_000, 0, MAX_DELAY_MS);
+    this.maxRetries = bounded(options.maxRetries, 5, 0, 10);
+    this.timeoutMs = bounded(options.timeoutMs, 10_000, 1, MAX_DELAY_MS);
+    this.flushDeadlineMs = bounded(options.flushDeadlineMs, 30_000, 1, MAX_DELAY_MS);
+    this.maxRetryAfterMs = bounded(options.maxRetryAfterMs, 30_000, 0, MAX_DELAY_MS);
     this.onError = options.onError ?? ((error) => console.error(error));
-    this.fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+    this.customFetch = options.fetch;
 
     let enabled = options.enabled ?? true;
     if (enabled && !this.key) {
@@ -349,9 +499,25 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
     this.enabled = enabled;
   }
 
+  /**
+   * A client that fills in these values for every event it sends, for one request or one user;
+   * each call's own values win, and `context` is merged. It shares the queue, the delivery and
+   * `flush()` with this client.
+   */
+  with(scope: Scope): Mira<Events> {
+    // Inherits everything from this client; only `scope` is its own, and `state` stays shared.
+    const scoped: Mira<Events> = Object.create(this);
+    scoped.scope = {
+      ...this.scope,
+      ...scope,
+      context: scope.context ? { ...this.scope.context, ...scope.context } : this.scope.context,
+    };
+    return scoped;
+  }
+
   /** A custom event. Names starting with `$` are reserved for MIRA FIVE. */
   track<Name extends keyof Events & string>(input: TrackInput<Events, Name>): void {
-    this.safely(() => {
+    this.safely(input, () => {
       const name: unknown = input?.event;
       if (typeof name !== "string" || !name.trim()) {
         throw new MiraError("invalid_input", "track: event is required");
@@ -362,10 +528,10 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
           `track: "${name}" is reserved (names starting with $)`,
         );
       }
-      if (name.length > LIMITS.nameLength) {
+      if (name.length > LIMITS.nameLength || /\p{Cc}/u.test(name)) {
         throw new MiraError(
           "invalid_input",
-          `track: event names have at most ${LIMITS.nameLength} characters`,
+          `track: event names have at most ${LIMITS.nameLength} characters and no control characters`,
         );
       }
       this.push(
@@ -377,9 +543,21 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
 
   /** Who the user is, with traits and ids in other systems. */
   identify(input: IdentifyInput): void {
-    this.safely(() => {
+    this.safely(input, () => {
       if (!input?.userId) throw new MiraError("invalid_input", "identify: userId is required");
       const externalIds = cleanExternalIds(input.externalIds);
+      if (isRecord(input.externalIds)) {
+        for (const [type, value] of Object.entries(input.externalIds)) {
+          if (value === undefined || value === null || value === "") continue;
+          if (externalIds && Reflect.has(externalIds, type)) continue;
+          this.report(
+            new MiraError(
+              "invalid_input",
+              `identify: external id ${type.slice(0, 60)} dropped (a known type or custom:<slug>, at most 10 custom ones; a string of 1 to ${LIMITS.idLength} characters)`,
+            ),
+          );
+        }
+      }
       this.push(
         {
           type: "identify",
@@ -394,13 +572,14 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
 
   /** The company or account a user belongs to (B2B), with its traits: name, size, plan. */
   group(input: GroupInput): void {
-    this.safely(() => {
-      if (!input?.groupId) throw new MiraError("invalid_input", "group: groupId is required");
+    this.safely(input, () => {
+      const groupId = id("group", "groupId", input?.groupId);
+      if (!groupId) throw new MiraError("invalid_input", "group: groupId is required");
       this.push(
         {
           type: "group",
           event: "$group",
-          group_id: input.groupId,
+          group_id: groupId,
           traits: cleanProperties(input.traits),
         },
         input,
@@ -413,19 +592,42 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
    * money also arrives through a connector (Stripe, RevenueCat), so it counts once.
    */
   revenue(input: RevenueInput): void {
-    this.safely(() => {
-      if (!Number.isSafeInteger(input?.amount)) {
+    this.safely(input, () => {
+      const amount: unknown = input?.amount;
+      if (
+        typeof amount !== "number" ||
+        !Number.isInteger(amount) ||
+        Math.abs(amount) > LIMITS.maxMinor
+      ) {
         throw new MiraError(
           "invalid_input",
-          "revenue: amount must be an integer in minor units (1999 for 19.99)",
+          "revenue: amount must be an integer in minor units (1999 for 19.99), at most 10^15 either way",
         );
       }
       if (!/^[A-Za-z]{3}$/.test(input.currency ?? "")) {
         throw new MiraError("invalid_input", "revenue: currency must be an ISO 4217 code (EUR)");
       }
-      const subscription = input.subscription;
-      if (subscription !== undefined && !subscription.id) {
-        throw new MiraError("invalid_input", "revenue: subscription.id is required");
+      const kind: unknown = input.entryKind;
+      if (kind !== undefined && !oneOf(revenueKinds, kind)) {
+        throw new MiraError(
+          "invalid_input",
+          `revenue: entryKind must be one of ${revenueKinds.join(", ")}`,
+        );
+      }
+      const entryId = id("revenue", "entryId", input.entryId);
+      const refundOf = id("revenue", "refundOf", input.refundOf);
+      const product = id("revenue", "product", input.product);
+      const subscription = input.subscription === undefined ? undefined : this.subscription(input);
+      let order = cleanOrder(input);
+      // A broken order detail must not cost the money: the ingest would refuse the whole event.
+      if ("issue" in order) {
+        this.report(
+          new MiraError(
+            "invalid_input",
+            `revenue: ${order.issue}; the order details were dropped, the revenue is sent`,
+          ),
+        );
+        order = { order: {} };
       }
       this.push(
         {
@@ -433,29 +635,14 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
           event: "$revenue",
           properties: cleanProperties(input.properties),
           revenue: {
-            amount: input.amount,
+            amount,
             currency: input.currency.toUpperCase(),
-            ...(input.entryId ? { entry_id: input.entryId } : {}),
-            ...(input.entryKind ? { kind: input.entryKind } : {}),
-            ...(input.refundOf ? { refund_of: input.refundOf } : {}),
-            ...(input.product ? { product: input.product } : {}),
-            ...(subscription
-              ? {
-                  subscription: {
-                    id: subscription.id,
-                    ...(subscription.interval ? { interval: subscription.interval } : {}),
-                    ...(subscription.intervalCount
-                      ? { interval_count: subscription.intervalCount }
-                      : {}),
-                    ...(subscription.periodStart !== undefined
-                      ? { period_start: toIso(subscription.periodStart) }
-                      : {}),
-                    ...(subscription.periodEnd !== undefined
-                      ? { period_end: toIso(subscription.periodEnd) }
-                      : {}),
-                  },
-                }
-              : {}),
+            ...(entryId ? { entry_id: entryId } : {}),
+            ...(kind ? { kind } : {}),
+            ...(refundOf ? { refund_of: refundOf } : {}),
+            ...(product ? { product } : {}),
+            ...(subscription ? { subscription } : {}),
+            ...order.order,
           },
         },
         input,
@@ -468,22 +655,30 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
    * a re-sent answer counts once.
    */
   touchpoint(input: TouchpointInput): void {
-    this.safely(() => {
-      if (!touchpointKinds.includes(input?.kind)) {
+    this.safely(input, () => {
+      const kind: unknown = input?.kind;
+      if (!oneOf(touchpointKinds, kind)) {
         throw new MiraError(
           "invalid_input",
           `touchpoint: kind must be one of ${touchpointKinds.join(", ")}`,
         );
       }
-      if (!input.channel && !input.source?.trim()) {
+      const channel: unknown = input.channel;
+      if (channel && !oneOf(touchpointChannels, channel)) {
+        throw new MiraError(
+          "invalid_input",
+          `touchpoint: channel must be one of ${touchpointChannels.join(", ")}`,
+        );
+      }
+      if (!channel && !(typeof input.source === "string" && input.source.trim())) {
         throw new MiraError("invalid_input", "touchpoint: a channel or a source is required");
       }
-      if (!input.userId && !input.anonymousId) {
+      if (!(input.userId ?? this.scope.userId) && !(input.anonymousId ?? this.scope.anonymousId)) {
         throw new MiraError("invalid_input", "touchpoint: a userId or an anonymousId is required");
       }
-      const given: Record<string, string | undefined> = {
-        kind: input.kind,
-        channel: input.channel,
+      const given: Record<string, unknown> = {
+        kind,
+        channel,
         source: input.source,
         medium: input.medium,
         campaign: input.campaign,
@@ -495,14 +690,20 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         answer: input.answer,
         external_ref: input.externalRef,
       };
+      // The ingest trims these and refuses longer ones; the answer is free text and may be longer.
       const fields: Record<string, string> = {};
-      for (const [name, value] of Object.entries(given)) if (value) fields[name] = value;
+      for (const [name, value] of Object.entries(given)) {
+        if (typeof value !== "string") continue;
+        const field = cutText(value.trim(), name === "answer" ? 500 : 200);
+        if (field) fields[name] = field;
+      }
+      // The touchpoint's own fields count towards the 64 properties, so they always fit.
+      const properties = cleanProperties(
+        input.properties,
+        LIMITS.propertyKeys - Object.keys(fields).length,
+      );
       this.push(
-        {
-          type: "track",
-          event: "$touchpoint",
-          properties: { ...cleanProperties(input.properties), ...fields },
-        },
+        { type: "track", event: "$touchpoint", properties: { ...properties, ...fields } },
         input,
       );
     });
@@ -511,7 +712,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
   /**
    * Whether the key and host work, without sending an event: for setup scripts, deploy checks and
    * health endpoints. Resolves with the key's kind; rejects with a `MiraError` (`config`) that
-   * says what to fix. The only method that throws.
+   * says what to fix.
    */
   async checkConnection(): Promise<{ key: "public" | "secret" }> {
     if (!this.key) {
@@ -520,7 +721,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
     const url = `${this.host}/v1/check`;
     let response: Response;
     try {
-      response = await this.fetch(url, {
+      response = await this.request(url, {
         headers: {
           authorization: `Bearer ${this.key}`,
           "user-agent": `${LIBRARY.name}/${LIBRARY.version}`,
@@ -532,14 +733,16 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         cause: error,
       });
     }
-    const body = (await response.json().catch(() => undefined)) as
-      | { ok?: boolean; key?: "public" | "secret"; error?: string }
-      | undefined;
-    if (response.ok && body?.ok && body.key) return { key: body.key };
+    const body: unknown = await response.json().catch(() => undefined);
+    const kind = isRecord(body) ? body.key : undefined;
+    if (response.ok && isRecord(body) && body.ok && (kind === "public" || kind === "secret")) {
+      return { key: kind };
+    }
     if (response.status === 401) {
+      const reason = isRecord(body) && typeof body.error === "string" ? body.error : "HTTP 401";
       throw new MiraError(
         "config",
-        `the ingest refused the key (${body?.error ?? "HTTP 401"}): check MIRAFIVE_SECRET_KEY`,
+        `the ingest refused the key (${reason}): check MIRAFIVE_SECRET_KEY`,
         { status: 401 },
       );
     }
@@ -565,7 +768,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
    * characters is refused, never cut, so the wrong person is never erased.
    */
   async deletePerson(userId: string, options: DeletePersonOptions = {}): Promise<PersonErasure> {
-    if (this.closed) {
+    if (this.state.closed) {
       throw new MiraError("shut_down", "deletePerson: the client was shut down");
     }
     if (typeof userId !== "string" || !userId) {
@@ -594,12 +797,12 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
     const url = `${this.host}${personErasurePath(userId)}`;
     // The user id may be personal data: it stays out of error messages (and so out of logs).
     const where = `${this.host}/v1/persons/:userId`;
-    const maxRetries = Math.max(0, options.maxRetries ?? 2);
+    const maxRetries = bounded(options.maxRetries, 2, 0, 10);
     for (let attempt = 0; ; attempt += 1) {
       let failure: MiraError;
       let wait = 0;
       try {
-        const response = await this.fetch(url, {
+        const response = await this.request(url, {
           method: "DELETE",
           headers: {
             authorization: `Bearer ${this.key}`,
@@ -608,11 +811,9 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
           signal: AbortSignal.timeout(this.timeoutMs),
         });
         const status = response.status;
-        const body = (await response.json().catch(() => undefined)) as
-          | (Partial<PersonErasure> & { error?: string })
-          | undefined;
+        const body: unknown = await response.json().catch(() => undefined);
         if (response.ok) {
-          if (typeof body?.request_id === "string" && body.deleted) return body as PersonErasure;
+          if (isErasure(body)) return body;
           failure = new MiraError(
             "unavailable",
             `${where} answered HTTP ${status}, not like a MIRA FIVE ingest: is MIRAFIVE_HOST right?`,
@@ -620,7 +821,8 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
           );
         } else {
           wait = retryAfterMs(response.headers.get("retry-after"));
-          const reason = body?.error ?? `HTTP ${status}`;
+          const reason =
+            isRecord(body) && typeof body.error === "string" ? body.error : `HTTP ${status}`;
           if (status === 429) {
             failure = new MiraError("rate_limited", `erasure rate limited (${reason})`, { status });
           } else if (retryable(status)) {
@@ -640,50 +842,116 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
       } catch (error) {
         failure = new MiraError("unavailable", `cannot reach ${where}`, { cause: error });
       }
-      if (!failure.retryable || attempt >= maxRetries) throw failure;
+      // A longer wait than allowed is the caller's to schedule: the error stays retryable.
+      if (!failure.retryable || attempt >= maxRetries || wait > this.maxRetryAfterMs) {
+        throw failure;
+      }
       await sleep(backoffMs(attempt, wait));
     }
   }
 
   /** Sends everything waiting. Resolves once delivered or given up (see `onError`); never rejects. */
   flush(): Promise<void> {
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    this.flushing = this.flushing
+    const state = this.state;
+    clearTimeout(state.timer);
+    state.timer = undefined;
+    state.flushing = state.flushing
       .then(() => this.drain())
       .catch((error: unknown) => {
         this.report(new MiraError("dropped", "flush failed", { cause: error }));
       });
-    return this.flushing;
+    return state.flushing;
   }
 
-  /** Flushes, stops the timer and refuses new events. Call it before the process exits. */
+  /**
+   * Flushes, stops the timer and refuses new events. Call it before the process exits. Events
+   * that could not be sent within the flush deadline are reported as `dropped`.
+   */
   async shutdown(): Promise<void> {
-    this.closed = true;
+    const state = this.state;
+    state.closed = true;
     await this.flush();
+    clearTimeout(state.timer);
+    state.timer = undefined;
+    const left = state.queue.splice(0);
+    if (left.length) {
+      this.report(
+        new MiraError("dropped", `${left.length} event(s) not sent before shutdown`, {
+          eventIds: left.map((event) => event.event_id),
+        }),
+      );
+    }
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
     await this.shutdown();
   }
 
-  private push(base: Pick<QueuedEvent, "type" | "event"> & Partial<QueuedEvent>, input: Common) {
-    if (this.closed) throw new MiraError("shut_down", `${base.event}: the client was shut down`);
-    if (input.eventId !== undefined && !isUuid(input.eventId)) {
+  private request(url: string, init: RequestInit): Promise<Response> {
+    // Looked up on every request, so a `fetch` replaced after this client was made is used.
+    return this.customFetch ? this.customFetch(url, init) : globalThis.fetch(url, init);
+  }
+
+  private subscription(input: RevenueInput): NonNullable<Revenue["subscription"]> {
+    const given: unknown = input.subscription;
+    const subscriptionId = isRecord(given) ? id("revenue", "subscription.id", given.id) : undefined;
+    if (!isRecord(given) || !subscriptionId) {
+      throw new MiraError("invalid_input", "revenue: subscription.id is required");
+    }
+    const interval = given.interval;
+    if (interval !== undefined && !oneOf(billingIntervals, interval)) {
       throw new MiraError(
         "invalid_input",
-        `${base.event}: eventId must be a UUID (see eventIdFor)`,
+        `revenue: subscription.interval must be one of ${billingIntervals.join(", ")}`,
       );
     }
-    const given = input.context;
+    const count = given.intervalCount;
+    if (
+      count !== undefined &&
+      (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 36)
+    ) {
+      throw new MiraError(
+        "invalid_input",
+        "revenue: subscription.intervalCount must be an integer from 1 to 36",
+      );
+    }
+    const { periodStart, periodEnd } = input.subscription ?? {};
+    return {
+      id: subscriptionId,
+      ...(interval ? { interval } : {}),
+      ...(typeof count === "number" ? { interval_count: count } : {}),
+      ...(periodStart !== undefined ? { period_start: toIso(periodStart) } : {}),
+      ...(periodEnd !== undefined ? { period_end: toIso(periodEnd) } : {}),
+    };
+  }
+
+  private context(event: string, given: ContextInput | undefined): EventContext {
     const context: EventContext = { library: LIBRARY };
-    if (given?.ip) context.ip = given.ip;
-    if (given?.userAgent) context.user_agent = given.userAgent;
-    if (given?.page) context.page = given.page;
-    if (given?.app) context.app = given.app;
-    if (given?.locale) context.locale = given.locale;
-    if (given?.timezone) context.timezone = given.timezone;
-    if (given?.location) {
+    if (!given) return context;
+    if (typeof given.ip === "string" && given.ip) {
+      // A cut address would be someone else's.
+      if (given.ip.length <= 45) context.ip = given.ip;
+      else
+        this.report(
+          new MiraError("invalid_input", `${event}: context.ip dropped (at most 45 characters)`),
+        );
+    }
+    const userAgent = text(given.userAgent, 1024);
+    if (userAgent) context.user_agent = userAgent;
+    const page = texts(given.page, {
+      url: LIMITS.urlLength,
+      referrer: LIMITS.urlLength,
+      title: LIMITS.stringLength,
+    });
+    if (page) context.page = page;
+    const max = LIMITS.stringLength;
+    const app = texts(given.app, { name: max, version: max, build: max, namespace: max });
+    if (app) context.app = app;
+    const locale = text(given.locale, 35);
+    if (locale) context.locale = locale;
+    const timezone = text(given.timezone, 64);
+    if (timezone) context.timezone = timezone;
+    if (given.location) {
       // A bad location would make the ingest refuse the whole event: drop only the location.
       if (validLocation(given.location)) {
         context.location = {
@@ -694,65 +962,102 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         this.report(
           new MiraError(
             "invalid_input",
-            `${base.event}: location dropped (latitude -90..90, longitude -180..180)`,
+            `${event}: location dropped (latitude -90..90, longitude -180..180)`,
           ),
         );
       }
     }
+    return context;
+  }
 
+  private push(base: Pick<QueuedEvent, "type" | "event"> & Partial<QueuedEvent>, input: Common) {
+    const state = this.state;
+    if (state.closed) throw new MiraError("shut_down", `${base.event}: the client was shut down`);
+    if (input.eventId !== undefined && !isUuid(input.eventId)) {
+      throw new MiraError(
+        "invalid_input",
+        `${base.event}: eventId must be a UUID (see eventIdFor)`,
+      );
+    }
+    const scope = this.scope;
+    const userId = id(base.event, "userId", input.userId ?? scope.userId);
+    const anonymousId = id(base.event, "anonymousId", input.anonymousId ?? scope.anonymousId);
+    const given =
+      input.context && scope.context
+        ? { ...scope.context, ...input.context }
+        : (input.context ?? scope.context);
     const event: QueuedEvent = {
       ...base,
       event_id: input.eventId?.toLowerCase() ?? uuidv7(),
       timestamp: toIso(input.timestamp),
-      context,
-      consent: toConsent(input.consent),
+      context: this.context(base.event, given),
+      consent: toConsent(input.consent ?? scope.consent),
     };
-    if (input.userId) event.user_id = String(input.userId).slice(0, LIMITS.idLength);
-    if (input.anonymousId) event.anonymous_id = String(input.anonymousId).slice(0, LIMITS.idLength);
+    if (userId) event.user_id = userId;
+    if (anonymousId) event.anonymous_id = anonymousId;
 
     if (!this.enabled) return;
-    this.queue.push(event);
-    if (this.queue.length > MAX_QUEUE) {
-      const dropped = this.queue.splice(0, this.queue.length - MAX_QUEUE);
+    state.queue.push(event);
+    if (state.queue.length > MAX_QUEUE) {
+      const dropped = state.queue.splice(0, state.queue.length - MAX_QUEUE);
       this.report(
         new MiraError("queue_full", "queue full, oldest events dropped", {
           eventIds: dropped.map((item) => item.event_id),
         }),
       );
     }
-    if (this.queue.length >= this.flushAt) void this.flush();
-    else this.timer ??= this.startTimer();
+    if (state.queue.length >= this.flushAt && Date.now() >= state.openUntil) void this.flush();
+    else this.schedule(this.flushIntervalMs);
   }
 
-  private startTimer() {
-    const timer = setTimeout(() => {
-      this.timer = undefined;
-      void this.flush();
-    }, this.flushIntervalMs);
+  private schedule(delayMs: number) {
+    const state = this.state;
+    if (state.timer !== undefined || state.closed) return;
+    const timer = setTimeout(
+      () => {
+        state.timer = undefined;
+        void this.flush();
+      },
+      Math.min(Math.max(delayMs, state.openUntil - Date.now()), MAX_DELAY_MS),
+    );
     // Do not keep a Node or Bun process alive just for the timer; `shutdown()` does the last flush.
-    (timer as { unref?: () => void }).unref?.();
-    return timer;
+    if (isRecord(timer) && typeof timer.unref === "function") timer.unref();
+    state.timer = timer;
   }
 
   private async drain() {
-    while (this.queue.length) {
-      const batch = this.queue.splice(0, this.flushAt);
+    const state = this.state;
+    const deadline = Date.now() + this.flushDeadlineMs;
+    while (state.queue.length) {
+      // The ingest failed a moment ago, or this flush had its time: the events wait for the timer.
+      if (Date.now() < state.openUntil || Date.now() >= deadline) {
+        this.schedule(0);
+        return;
+      }
+      const batch = state.queue.splice(0, this.flushAt);
       // Numbered when formed, so a batch dropped for good leaves a gap the server can count.
-      this.seq += 1;
+      state.seq += 1;
       // One batch at a time, on purpose: order is kept and a struggling ingest is not hammered.
-      await this.send(batch, this.seq);
+      if (!(await this.send(batch, state.seq, deadline))) {
+        state.openUntil = Date.now() + BREAKER_MS;
+        if (state.queue.length) this.schedule(0);
+        return;
+      }
     }
   }
 
-  /** One batch with retries: the same events, ids and `seq` every time; the ingest deduplicates. */
-  private async send(batch: QueuedEvent[], seq: number) {
+  /**
+   * One batch with retries: the same events, ids and `seq` every time; the ingest deduplicates.
+   * False when it was given up although a later try might work, so the network is left alone.
+   */
+  private async send(batch: QueuedEvent[], seq: number, deadline: number): Promise<boolean> {
     const eventIds = batch.map((event) => event.event_id);
     for (let attempt = 0; ; attempt += 1) {
       let status: number | undefined;
       let wait = 0;
       let cause: unknown;
       try {
-        const response = await this.fetch(this.endpoint, {
+        const response = await this.request(this.endpoint, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -765,21 +1070,21 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
             seq,
             events: batch,
           }),
-          signal: AbortSignal.timeout(this.timeoutMs),
+          signal: AbortSignal.timeout(Math.max(1, Math.min(this.timeoutMs, deadline - Date.now()))),
         });
         status = response.status;
         if (response.ok) {
-          const result = (await response.json().catch(() => undefined)) as BatchResult | undefined;
-          if (result?.rejected?.length) {
+          const rejected = rejectedOf(await response.json().catch(() => undefined));
+          if (rejected.length) {
             this.report(
               new MiraError(
                 "rejected",
-                `${result.rejected.length} event(s) rejected: ${result.rejected[0]?.reason}`,
-                { status, eventIds: result.rejected.map((item) => eventIds[item.index] ?? "") },
+                `${rejected.length} event(s) rejected: ${rejected[0]?.reason}`,
+                { status, eventIds: rejected.map((item) => eventIds[item.index] ?? "") },
               ),
             );
           }
-          return;
+          return true;
         }
         wait = retryAfterMs(response.headers.get("retry-after"));
         if (!retryable(status)) {
@@ -792,34 +1097,45 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
           this.report(
             new MiraError("dropped", `batch refused: HTTP ${status}${hint}`, { status, eventIds }),
           );
-          return;
+          return true;
         }
       } catch (error) {
         cause = error;
       }
-      if (attempt >= this.maxRetries) {
+      const delay = backoffMs(attempt, wait);
+      let why: string | undefined;
+      if (wait > this.maxRetryAfterMs)
+        why = `: the ingest asked to wait ${Math.ceil(wait / 1000)} s`;
+      else if (attempt >= this.maxRetries) why = "";
+      else if (delay >= deadline - Date.now()) why = ": the flush deadline passed";
+      if (why !== undefined) {
         this.report(
-          new MiraError("dropped", `batch dropped after ${attempt + 1} attempts`, {
-            status,
-            eventIds,
-            cause,
-          }),
+          new MiraError(
+            "dropped",
+            `batch dropped after ${attempt + 1} attempt${attempt ? "s" : ""}${why}`,
+            { status, eventIds, cause },
+          ),
         );
-        return;
+        return false;
       }
-      await sleep(backoffMs(attempt, wait));
+      await sleep(delay);
     }
   }
 
-  private safely(action: () => void) {
+  /** Runs an event method; a refused event is reported with the `eventId` it was given. */
+  private safely(input: { eventId?: unknown } | undefined, action: () => void) {
     try {
       action();
-    } catch (error) {
-      this.report(
-        error instanceof MiraError
-          ? error
-          : new MiraError("invalid_input", "unexpected error", { cause: error }),
-      );
+    } catch (thrown) {
+      const error =
+        thrown instanceof MiraError
+          ? thrown
+          : new MiraError("invalid_input", "unexpected error", { cause: thrown });
+      const eventId: unknown = isRecord(input) ? input.eventId : undefined;
+      if (typeof eventId === "string" && !error.eventIds.length) {
+        error.eventIds.push(eventId.toLowerCase());
+      }
+      this.report(error);
     }
   }
 
