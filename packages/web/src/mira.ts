@@ -9,6 +9,7 @@ import { followShopify } from "./consent/shopify";
 import type { Host } from "./consent/types";
 import { createCore, type EventMap, type Mira, type MiraOptions } from "./core";
 import { createNoopMira } from "./noop";
+import type { HandoffFactory } from "./handoff/control";
 import type { ReplayFactory } from "./replay/control";
 import { shopifyStorefront } from "./shopify/storefront";
 import type { SignalsFactory } from "./signals/control";
@@ -51,12 +52,15 @@ export function createMira<Events extends EventMap = EventMap>(
   replay?: ReplayFactory,
   /** How the signals detector loads; none, and the instance detects none. */
   signals?: SignalsFactory,
+  /** How the handoff file loads; none, and the instance hands no id to booking and form tools. */
+  handoff?: HandoffFactory,
 ): Mira<Events> {
   if (!isPage(host)) return createNoopMira<Events>();
   return createCore<Events>(options, host, {
     now,
     replay,
     signals,
+    handoff,
     adapters: defaultAdapters,
     shopify: SHOPIFY,
     capture: CAPTURE,

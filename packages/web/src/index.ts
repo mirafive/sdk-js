@@ -9,6 +9,7 @@
  */
 import type { Host } from "./consent/types";
 import { createMira as createInstance, type EventMap, type Mira, type MiraOptions } from "./mira";
+import { handoffControl } from "./handoff/control";
 import { replayControl } from "./replay/control";
 import { signalsControl } from "./signals/control";
 
@@ -61,5 +62,6 @@ export function createMira<Events extends EventMap = EventMap>(
     undefined,
     replayControl(() => import("./replay/recorder").then((module) => module.createReplay)),
     signalsControl(() => import("./signals/detector").then((module) => module.createSignals)),
+    handoffControl(() => import("./handoff/handoff").then((module) => module.createHandoff)),
   );
 }
