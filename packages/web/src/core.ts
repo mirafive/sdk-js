@@ -105,6 +105,12 @@ export interface SurveyInput {
   campaign?: string;
   /** The answer as the person gave it, for example free text. It passes MIRA FIVE's PII guard. */
   answer?: string;
+  /**
+   * What the answer follows, when it is asked after the conversion: the `entryId` your server
+   * sent with the order's revenue (`shop:order-1001`), or a Shopify order as `shopify:order-<id>`.
+   * The answer then counts for that order although it came later.
+   */
+  externalRef?: string;
   properties?: Record<string, unknown>;
 }
 
@@ -717,18 +723,20 @@ export function createCore<Events extends EventMap = EventMap>(
         input?.channel && (touchpointChannels as readonly string[]).includes(input.channel)
           ? input.channel
           : undefined;
-      const source = typeof input?.source === "string" ? input.source.trim() : "";
-      if (!channel && !source) return warn("survey needs a source or a channel");
       const fields: Record<string, string> = { kind: "survey" };
       if (channel) fields.channel = channel;
-      if (source) fields.source = source.slice(0, 200);
-      for (const name of ["medium", "campaign"] as const) {
-        const value = input[name];
-        if (typeof value === "string" && value.trim()) fields[name] = value.trim().slice(0, 200);
+      const given = {
+        source: input?.source,
+        medium: input?.medium,
+        campaign: input?.campaign,
+        answer: input?.answer,
+        external_ref: input?.externalRef,
+      };
+      for (const [name, value] of Object.entries(given)) {
+        const text = typeof value === "string" ? value.trim() : "";
+        if (text) fields[name] = text.slice(0, name === "answer" ? 500 : 200);
       }
-      if (typeof input.answer === "string" && input.answer.trim()) {
-        fields.answer = input.answer.trim().slice(0, 500);
-      }
+      if (!channel && !fields.source) return warn("survey needs a source or a channel");
       // The touchpoint's own fields count towards the 64 properties, so they always fit.
       enqueue("track", "$touchpoint", {
         properties: {

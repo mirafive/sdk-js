@@ -19,6 +19,10 @@
 
   A frame the visitor has not used yet is replaced by a copy with the id; a frame they used is never
   touched. When consent is withdrawn or `reset()` runs, links and placeholders lose the id again.
+- `survey()` takes `externalRef`, sent as `external_ref`: the order an answer follows when it is
+  asked after the purchase (the `entryId` of the order's revenue, or `shopify:order-<id>`). The
+  answer then counts for that order although it came later; before, only an answer sent within 5
+  seconds of its conversion counted for it.
 
 ### Changed
 
