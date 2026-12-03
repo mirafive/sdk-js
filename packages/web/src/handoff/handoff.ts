@@ -1,9 +1,10 @@
 /**
  * Hands the visitor's anonymous id to the booking and form tools on the page, so the webhook a
- * tool sends carries it back. Links, frames and the placeholders the tools' scripts read get the
- * id in the tool's own place (`rewrite.ts`), when the page has them, when they are added later and
- * when the id changes. Without an id (no analytics consent, `reset`) the links and placeholders
- * lose it again. A frame the visitor has used is never touched. It never throws into the page.
+ * tool sends carries it back. Frames and the placeholders the tools' scripts read get the id in the
+ * tool's own place (`rewrite.ts`), when the page has them, when they are added later and when the
+ * id changes; plain links only with `links`, since a link can be copied and passed on with the id
+ * in it. Without an id (no analytics consent, `reset`) the links and placeholders lose it again. A
+ * frame the visitor has used is never touched. It never throws into the page.
  */
 import type { Host } from "../consent/types";
 import type { HandoffUpdate } from "./control";
@@ -12,7 +13,8 @@ import { calConfig, hiddenFields, rewrite } from "./rewrite";
 const TYPEFORM = ["widget", "popup", "slider", "popover", "sidetab", "live"].map(
   (kind) => `data-tf-${kind}`,
 );
-const URL_ATTRIBUTES = ["href", "src", "data-url", "data-tally-src"];
+const URL_ATTRIBUTES = ["src", "data-url", "data-tally-src"];
+const EMBEDS = ["data-url", "data-tally-src", "data-cal-link", ...TYPEFORM];
 const WATCHED = [
   ...URL_ATTRIBUTES,
   ...TYPEFORM,
@@ -20,17 +22,15 @@ const WATCHED = [
   "data-cal-link",
   "data-cal-config",
 ];
-const SELECTOR = [
-  "a[href]",
-  "iframe[src]",
-  ...["data-url", "data-tally-src", "data-cal-link", ...TYPEFORM].map((name) => `[${name}]`),
-].join();
+const EMBED_SELECTOR = ["iframe[src]", ...EMBEDS.map((name) => `[${name}]`)].join();
 
 const isElement = (node: Node): node is Element => node.nodeType === 1;
 
-export function createHandoff(host: Host, signal: AbortSignal): HandoffUpdate {
+export function createHandoff(host: Host, signal: AbortSignal, links: boolean): HandoffUpdate {
   if (signal.aborted) return () => {};
   const document = host.document;
+  const attributes = links ? ["href", ...URL_ATTRIBUTES] : URL_ATTRIBUTES;
+  const selector = links ? `a[href],${EMBED_SELECTOR}` : EMBED_SELECTOR;
   /** Every id this page handed out, so Calendly's parameter is told from the customer's own. */
   const ours = new Set<string>();
   /** Frames the visitor focused: their page is in use, a reload would lose it. */
@@ -52,7 +52,7 @@ export function createHandoff(host: Host, signal: AbortSignal): HandoffUpdate {
   /** `loaded`: the element was there before this; a frame then reloads as a clone. */
   function apply(element: Element, loaded: boolean) {
     const tag = element.tagName;
-    for (const name of URL_ATTRIBUTES) {
+    for (const name of attributes) {
       if ((name === "href" && tag !== "A") || (name === "src" && tag !== "IFRAME")) continue;
       const value = element.getAttribute(name);
       const next = value === null ? undefined : rewrite(value, document.baseURI, id, ours);
@@ -74,8 +74,8 @@ export function createHandoff(host: Host, signal: AbortSignal): HandoffUpdate {
   }
 
   function scan(root: Document | Element, loaded: boolean) {
-    if (isElement(root) && root.matches(SELECTOR)) apply(root, loaded);
-    for (const element of root.querySelectorAll(SELECTOR)) apply(element, loaded);
+    if (isElement(root) && root.matches(selector)) apply(root, loaded);
+    for (const element of root.querySelectorAll(selector)) apply(element, loaded);
   }
 
   function changed(records: MutationRecord[]) {
@@ -99,7 +99,7 @@ export function createHandoff(host: Host, signal: AbortSignal): HandoffUpdate {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: WATCHED,
+      attributeFilter: links ? ["href", ...WATCHED] : WATCHED,
     });
     // Focus moving into a frame blurs the window; the frame is then `document.activeElement`.
     host.addEventListener(

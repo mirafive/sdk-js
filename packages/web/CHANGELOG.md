@@ -4,14 +4,15 @@
 
 ### Added
 
-- The visitor's anonymous id goes to Calendly, Cal.com, Typeform and Tally by itself, so the
-  webhook such a tool sends when someone books or submits finds the visit it belongs to, with no
-  code on the page. Only with analytics consent, and only on a page that names one of the four
-  tools: `mira.js` looks for their links, frames and embed scripts and then loads
+- The visitor's anonymous id goes to embedded Calendly, Cal.com, Typeform and Tally widgets and
+  forms by itself, so the webhook such a tool sends when someone books or submits finds the visit
+  it belongs to, with no code on the page. Only with analytics consent, and only on a page that
+  embeds one of the four tools: `mira.js` looks for their frames and embed scripts and then loads
   `mira-handoff@<version>.js` (1.5 kB gzip; with npm, `createMira` imports it as a chunk of its
-  own). The file puts the id into the tool's own place in links (`a[href]`), frames and the
-  placeholders the embed scripts read, also for what the page adds later:
-  - Calendly: `salesforce_uuid` (a value the page already has there stays).
+  own). The file puts the id into the tool's own place in frames and in the placeholders the embed
+  scripts read, also for what the page adds later:
+  - Calendly: `salesforce_uuid`, the only field Calendly passes from the page to its webhook. A
+    page that already uses it for Salesforce keeps its own value, and that booking joins no visit.
   - Cal.com: `metadata[mira_aid]`, also in `data-cal-config`.
   - Typeform: `mira_aid` in the URL fragment and in `data-tf-hidden`; the form needs a hidden
     field `mira_aid`.
@@ -19,6 +20,9 @@
 
   A frame the visitor has not used yet is replaced by a copy with the id; a frame they used is never
   touched. When consent is withdrawn or `reset()` runs, links and placeholders lose the id again.
+- `handoffLinks: true` (script tag: `data-handoff-links="true"`) also puts the id into plain links
+  to these tools (`a[href]`), and `mira.js` then looks for those links too. Off by default: a link
+  can be copied and passed on with the id in it.
 - `survey()` takes `externalRef`, sent as `external_ref`: the order an answer follows when it is
   asked after the purchase (the `entryId` of the order's revenue, or `shopify:order-<id>`). The
   answer then counts for that order although it came later; before, only an answer sent within 5
