@@ -58,5 +58,8 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
   own. Do not `await` or `try` them.
 - **One client:** create it once per page, in one module, and import it; `createMira` outside a
   browser returns a client that does nothing, so server rendering needs no guard.
+- **Booking and form tools:** the SDK puts the visitor id into Calendly, Cal.com, Typeform and
+  Tally links, frames and embeds by itself, with analytics consent; write no code for it. Only
+  Typeform and Tally forms need a hidden field named `mira_aid`.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.
