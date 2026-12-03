@@ -119,11 +119,22 @@ mira.track("signup_started", { plan: "gold" }); // type error
 
 ### "How did you hear about us?"
 
-A survey answer is a touchpoint the attribution models credit like a visit:
+A survey answer is a touchpoint the attribution models credit like a visit. The SDK shows
+nothing: your page asks the question and sends the choice as `source` (the option, never typed
+text; that goes in `answer`):
 
 ```ts
 mira.survey({ source: "podcast", answer: "The Elternzeit podcast" });
 mira.survey({ channel: "organic_social", source: "instagram" });
+```
+
+Sent with the conversion (in the same form, up to 5 seconds after it), the answer counts for that
+conversion. Asked later, for example on the page after a purchase, it names the order with
+`externalRef`: the `entryId` your server sends with the order's revenue, or `shopify:order-<id>`
+for a Shopify order.
+
+```ts
+mira.survey({ source: "podcast", externalRef: "shop:order-1001" });
 ```
 
 ### Joining server events to the visit
@@ -164,23 +175,23 @@ with npm, `createMira` imports it as a chunk of its own.
 
 ## API
 
-| Member                                                       | What it does                                                                                                                                                                                    |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMira<Events>(options?)`                               | Creates the client. Without options, call `init(options)` later; calls before that are kept.                                                                                                    |
-| `track(name, properties?)`                                   | A custom event. Names starting with `$` are reserved.                                                                                                                                           |
-| `page(properties?)`                                          | A manual pageview, for example `{ status: 404 }`.                                                                                                                                               |
-| `identify(userId, traits?, { externalIds }?)`                | Who the user is. Traits like `email` are encrypted at rest. `externalIds` (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`) link connector money to the user. |
-| `group(groupId, traits?)`                                    | The company or account (B2B).                                                                                                                                                                   |
-| `survey({ source \| channel, answer?, medium?, campaign? })` | A survey answer as a touchpoint.                                                                                                                                                                |
-| `consent("auto" \| "shopify" \| { analytics, marketing })`   | Follow the CMP (`"shopify"`: Shopify's consent, see Shopify), or set the state from a custom banner.                                                                                            |
-| `setLocation({ latitude, longitude } \| null)`               | A location the site already has, rounded to about 1 km, only with consent.                                                                                                                      |
-| `reset()`                                                    | On logout: forgets the user and starts a new anonymous id.                                                                                                                                      |
-| `flush()`                                                    | Sends now. Resolves when done; never rejects.                                                                                                                                                   |
-| `destroy()`                                                  | Ends the client when your app unmounts it: sends what waits, removes its listeners, timers, banner subscription and history patch, stops a recording. Later calls are ignored.                  |
-| `status`                                                     | The consent the SDK works with (`{ analytics, marketing }`).                                                                                                                                    |
-| `anonymousId`                                                | The visitor's id with analytics consent, else `undefined`.                                                                                                                                      |
-| `createNoopMira()`                                           | A client that does nothing, for tests and server rendering. `createMira` returns one outside a browser.                                                                                         |
-| `eventIdFor(key)`                                            | A stable event id from your own key (`order:123:paid`).                                                                                                                                         |
+| Member                                                                     | What it does                                                                                                                                                                                    |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMira<Events>(options?)`                                             | Creates the client. Without options, call `init(options)` later; calls before that are kept.                                                                                                    |
+| `track(name, properties?)`                                                 | A custom event. Names starting with `$` are reserved.                                                                                                                                           |
+| `page(properties?)`                                                        | A manual pageview, for example `{ status: 404 }`.                                                                                                                                               |
+| `identify(userId, traits?, { externalIds }?)`                              | Who the user is. Traits like `email` are encrypted at rest. `externalIds` (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`) link connector money to the user. |
+| `group(groupId, traits?)`                                                  | The company or account (B2B).                                                                                                                                                                   |
+| `survey({ source \| channel, answer?, medium?, campaign?, externalRef? })` | A survey answer as a touchpoint.                                                                                                                                                                |
+| `consent("auto" \| "shopify" \| { analytics, marketing })`                 | Follow the CMP (`"shopify"`: Shopify's consent, see Shopify), or set the state from a custom banner.                                                                                            |
+| `setLocation({ latitude, longitude } \| null)`                             | A location the site already has, rounded to about 1 km, only with consent.                                                                                                                      |
+| `reset()`                                                                  | On logout: forgets the user and starts a new anonymous id.                                                                                                                                      |
+| `flush()`                                                                  | Sends now. Resolves when done; never rejects.                                                                                                                                                   |
+| `destroy()`                                                                | Ends the client when your app unmounts it: sends what waits, removes its listeners, timers, banner subscription and history patch, stops a recording. Later calls are ignored.                  |
+| `status`                                                                   | The consent the SDK works with (`{ analytics, marketing }`).                                                                                                                                    |
+| `anonymousId`                                                              | The visitor's id with analytics consent, else `undefined`.                                                                                                                                      |
+| `createNoopMira()`                                                         | A client that does nothing, for tests and server rendering. `createMira` returns one outside a browser.                                                                                         |
+| `eventIdFor(key)`                                                          | A stable event id from your own key (`order:123:paid`).                                                                                                                                         |
 
 `createMira` refuses a secret key (`mira_sk_…`): it logs an error, even without `debug`, and
 sends nothing.

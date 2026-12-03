@@ -648,6 +648,20 @@ describe("2.0 additions", () => {
     expect(events[0]?.properties.channel).toBeUndefined();
   });
 
+  test("survey names the order it follows as external_ref", async () => {
+    const fake = fakeHost();
+    const mira = createMira({ ...base, autocapture: false }, fake.host);
+    mira.survey({ source: "podcast", externalRef: " shop:order-1001 ", medium: " " });
+    await mira.flush();
+    const [event] = fake.events();
+    expect(event?.properties).toEqual({
+      kind: "survey",
+      source: "podcast",
+      external_ref: "shop:order-1001",
+    });
+    expect(validateEvent(event)).toEqual([]);
+  });
+
   test("anonymousId is there only with analytics consent", () => {
     const fake = fakeHost();
     const mira = createMira(
