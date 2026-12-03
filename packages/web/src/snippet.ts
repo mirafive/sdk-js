@@ -124,12 +124,13 @@ function boot() {
 
   // Calls made before the script loaded, in order. `consent` and `init` from the stub queue still
   // win over the script attributes, because the instance applies them when it starts.
+  let queuedInit: unknown;
   for (const entry of stubQueue) {
     const [command, ...args] = Array.from(entry);
     if (command !== "init") run(command as Command, args);
+    else if (!queuedInit) queuedInit = args[0];
   }
-  const queuedInit = stubQueue.find((entry) => entry[0] === "init")?.[1] as MiraOptions | undefined;
-  const options = queuedInit ?? optionsFromScript(script);
+  const options = (queuedInit as MiraOptions | undefined) ?? optionsFromScript(script);
   if (options) {
     instance.init(options);
   }
