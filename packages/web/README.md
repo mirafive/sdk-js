@@ -3,11 +3,12 @@
 The MIRA FIVE browser SDK: consent-aware analytics and revenue attribution for websites and web
 apps. It follows the site's consent banner on its own, works cookieless until consent is given,
 captures pageviews (also in single-page apps), engagement, outbound clicks, downloads and form
-submits, and never throws into your page. The script tag is about 8.8 kB gzip; no dependencies
+submits, and never throws into your page. The script tag is about 9 kB gzip; no dependencies
 besides `@mirafive/protocol`. What only some pages need is a file of its own that loads only on
 those pages: the consent banners' code once a banner is detected, Shopify mode on a storefront,
 the session recorder for a recorded visit, the behavior signals detector for a project that
-detects them ([Script files](#script-files)).
+detects them, the visitor id handoff for a page with a booking or form tool
+([Script files](#script-files)).
 
 Using a framework? [`@mirafive/react`](https://github.com/mirafive/sdk-js/tree/main/packages/react),
 [`@mirafive/next`](https://github.com/mirafive/sdk-js/tree/main/packages/next),
@@ -139,6 +140,27 @@ await fetch("/api/checkout", {
 
 `mira.anonymousId` is `undefined` without analytics consent; the event then counts without being
 linked to the visit.
+
+### Booking and form tools
+
+A booking or form tool on another domain (Calendly, Cal.com, Typeform, Tally) sends MIRA FIVE a
+webhook when someone books or submits, and MIRA FIVE finds the visitor by their anonymous id. The
+SDK hands the id to the tool, with no code on your side: with analytics consent, on a page whose
+links, frames or embed scripts name one of these tools, it puts the id into each tool's own
+parameter, in links, in frames and in the placeholders the tools' scripts read, also in what the
+page adds later.
+
+| Tool     | Gets                                                            | You do                                      |
+| -------- | --------------------------------------------------------------- | ------------------------------------------- |
+| Calendly | `salesforce_uuid=<id>` in the query (an existing value stays)   | nothing                                     |
+| Cal.com  | `metadata[mira_aid]=<id>` in the query, or in `data-cal-config` | nothing                                     |
+| Typeform | `mira_aid=<id>` in the URL fragment, or in `data-tf-hidden`     | add the hidden field `mira_aid` to the form |
+| Tally    | `mira_aid=<id>` in the query                                    | add the hidden field `mira_aid` to the form |
+
+A frame the visitor has not used yet is reloaded with the id; one they used is never touched. When
+consent is withdrawn or `reset()` runs, links and placeholders lose the id again. A page without
+one of these tools never loads the file (`mira-handoff@<version>.js`, [Script files](#script-files));
+with npm, `createMira` imports it as a chunk of its own.
 
 ## API
 
@@ -396,19 +418,20 @@ hashes, so a page that pins `mira.js` with Subresource Integrity pins every file
 
 | File                         | Loaded                                                         | gzip    |
 | ---------------------------- | -------------------------------------------------------------- | ------- |
-| `mira.js`                    | on every page                                                  | 8.8 kB  |
+| `mira.js`                    | on every page                                                  | 9.0 kB  |
 | `mira-consent@<version>.js`  | once a banner from the table above is detected                 | 1.9 kB  |
 | `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                  | 1.7 kB  |
 | `mira-signals@<version>.js`  | when the project detects behavior signals                      | 6.2 kB  |
+| `mira-handoff@<version>.js`  | on a page with a Calendly, Cal.com, Typeform or Tally link     | 1.5 kB  |
 | `mira-recorder@<version>.js` | when the server records the visit, with analytics consent      | 28.6 kB |
 | `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it | 7.8 kB  |
 
 A first-party proxy forwards `/sdk/mira-*@<version>.js` like the script. A copied, self-hosted
 `mira.js` needs the files beside it under those names (`dist/mira-consent.js` as
 `mira-consent@2.5.0.js`, and so on); without them it follows no banner and no Shopify consent (it
-stays at T0), records nothing and detects no signals. With npm, `createMira` has every part at
-hand except the recorder and the detector, which it imports dynamically, so your bundler splits
-them into chunks of their own.
+stays at T0), records nothing, detects no signals and hands no id to booking and form tools. With
+npm, `createMira` has every part at hand except the recorder, the detector and the handoff, which
+it imports dynamically, so your bundler splits them into chunks of their own.
 
 ## Delivery
 
@@ -488,5 +511,8 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
   own. Do not `await` or `try` them.
 - **One client:** create it once per page, in one module, and import it; `createMira` outside a
   browser returns a client that does nothing, so server rendering needs no guard.
+- **Booking and form tools:** the SDK puts the visitor id into Calendly, Cal.com, Typeform and
+  Tally links, frames and embeds by itself, with analytics consent; write no code for it. Only
+  Typeform and Tally forms need a hidden field named `mira_aid`.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

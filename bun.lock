@@ -132,7 +132,7 @@
     },
     "packages/web": {
       "name": "@mirafive/web",
-      "version": "2.6.2",
+      "version": "2.7.0",
       "dependencies": {
         "@mirafive/protocol": "workspace:^2.8.1",
       },

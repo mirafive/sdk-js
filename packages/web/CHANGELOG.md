@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.7.0
+
+### Added
+
+- The visitor's anonymous id goes to Calendly, Cal.com, Typeform and Tally by itself, so the
+  webhook such a tool sends when someone books or submits finds the visit it belongs to, with no
+  code on the page. Only with analytics consent, and only on a page that names one of the four
+  tools: `mira.js` looks for their links, frames and embed scripts and then loads
+  `mira-handoff@<version>.js` (1.5 kB gzip; with npm, `createMira` imports it as a chunk of its
+  own). The file puts the id into the tool's own place in links (`a[href]`), frames and the
+  placeholders the embed scripts read, also for what the page adds later:
+  - Calendly: `salesforce_uuid` (a value the page already has there stays).
+  - Cal.com: `metadata[mira_aid]`, also in `data-cal-config`.
+  - Typeform: `mira_aid` in the URL fragment and in `data-tf-hidden`; the form needs a hidden
+    field `mira_aid`.
+  - Tally: `mira_aid` in the query; the form needs a hidden field `mira_aid`.
+
+  A frame the visitor has not used yet is replaced by a copy with the id; a frame they used is never
+  touched. When consent is withdrawn or `reset()` runs, links and placeholders lose the id again.
+
+### Changed
+
+- `mira.js` is about 9.0 kB gzip (was 8.8 kB), for the loader of the handoff file; its budget is
+  unchanged.
+
 ## 2.6.2
 
 ### Added
