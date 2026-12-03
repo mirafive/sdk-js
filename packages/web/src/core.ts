@@ -60,6 +60,12 @@ export interface MiraOptions {
   /** Logs dropped events and failed batches to the console. */
   debug?: boolean;
   /**
+   * With analytics consent the visitor's id goes to embedded Calendly, Cal.com, Typeform and Tally
+   * widgets and forms. `true` also puts it into plain links to these tools; off by default, since
+   * a link can be copied and passed on with the id in it.
+   */
+  handoffLinks?: boolean;
+  /**
    * For platform integrations (Shopify's cart attribute): called with the visitor's anonymous id
    * when analytics consent makes one or `reset` makes a new one, and with `undefined` whenever
    * consent is known not to be given, so an integration can remove what an earlier visit left.
@@ -626,7 +632,7 @@ export function createCore<Events extends EventMap = EventMap>(
             enqueue("track", name, { properties }, url ? { ...pageNow(), url } : undefined),
         })
       : undefined;
-    handoff = parts.handoff?.(host, signal);
+    handoff = parts.handoff?.(host, signal, !!settings.handoffLinks);
     transport = createTransport({
       host: origin,
       key: settings.key,

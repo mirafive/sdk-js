@@ -42,17 +42,18 @@ revenue come from [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/mai
 The inline script is a stub: calls such as `mira('track', 'signup_started')` made before the SDK has
 loaded are queued and replayed in order.
 
-| Attribute          | Default                 | Meaning                                                                                    |
-| ------------------ | ----------------------- | ------------------------------------------------------------------------------------------ |
-| `data-key`         | (required)              | The project's public key                                                                   |
-| `data-host`        | the script's own origin | Ingest origin. Serve the script through your own domain and events go there too.           |
-| `data-consent`     | `auto`                  | `auto` (follow the CMP), `granted`, `denied`, or `analytics` (analytics yes, marketing no) |
-| `data-autocapture` | `true`                  | `false` turns off all automatic events                                                     |
-| `data-spa`         | `true`                  | `false` turns off pageviews on client-side navigation                                      |
-| `data-engagement`  | `true`                  | `false` turns off `$engagement`                                                            |
-| `data-outbound`    | `true`                  | `false` turns off `$outbound_click`                                                        |
-| `data-downloads`   | `true`                  | `false` turns off `$file_download`                                                         |
-| `data-forms`       | `true`                  | `false` turns off `$form_submit`                                                           |
+| Attribute            | Default                 | Meaning                                                                                                                       |
+| -------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `data-key`           | (required)              | The project's public key                                                                                                      |
+| `data-host`          | the script's own origin | Ingest origin. Serve the script through your own domain and events go there too.                                              |
+| `data-consent`       | `auto`                  | `auto` (follow the CMP), `granted`, `denied`, or `analytics` (analytics yes, marketing no)                                    |
+| `data-autocapture`   | `true`                  | `false` turns off all automatic events                                                                                        |
+| `data-spa`           | `true`                  | `false` turns off pageviews on client-side navigation                                                                         |
+| `data-engagement`    | `true`                  | `false` turns off `$engagement`                                                                                               |
+| `data-outbound`      | `true`                  | `false` turns off `$outbound_click`                                                                                           |
+| `data-downloads`     | `true`                  | `false` turns off `$file_download`                                                                                            |
+| `data-forms`         | `true`                  | `false` turns off `$form_submit`                                                                                              |
+| `data-handoff-links` | `false`                 | `true` also hands the visitor id to plain links to booking and form tools ([Booking and form tools](#booking-and-form-tools)) |
 
 ```js
 mira("track", "signup_started", { plan: "pro" });
@@ -156,10 +157,14 @@ linked to the visit.
 
 A booking or form tool on another domain (Calendly, Cal.com, Typeform, Tally) sends MIRA FIVE a
 webhook when someone books or submits, and MIRA FIVE finds the visitor by their anonymous id. The
-SDK hands the id to the tool, with no code on your side: with analytics consent, on a page whose
-links, frames or embed scripts name one of these tools, it puts the id into each tool's own
-parameter, in links, in frames and in the placeholders the tools' scripts read, also in what the
-page adds later.
+SDK hands the id to the tool's embeds, with no code on your side: with analytics consent, on a page
+whose frames or embed scripts name one of these tools, it puts the id into each tool's own
+parameter, in frames and in the placeholders the tools' scripts read, also in what the page adds
+later.
+
+Plain links to these tools (`<a href="https://calendly.com/…">`) get the id only when you turn
+them on: `createMira({ key, handoffLinks: true })`, or `data-handoff-links="true"` on the script
+tag. They are off by default because a link can be copied and passed on with the id in it.
 
 | Tool     | Gets                                                            | You do                                      |
 | -------- | --------------------------------------------------------------- | ------------------------------------------- |
@@ -167,6 +172,9 @@ page adds later.
 | Cal.com  | `metadata[mira_aid]=<id>` in the query, or in `data-cal-config` | nothing                                     |
 | Typeform | `mira_aid=<id>` in the URL fragment, or in `data-tf-hidden`     | add the hidden field `mira_aid` to the form |
 | Tally    | `mira_aid=<id>` in the query                                    | add the hidden field `mira_aid` to the form |
+
+Calendly passes only `salesforce_uuid` from the page to its webhook, so the id goes there. A page
+that already uses that field for Salesforce keeps its own value, and those bookings join no visit.
 
 A frame the visitor has not used yet is reloaded with the id; one they used is never touched. When
 consent is withdrawn or `reset()` runs, links and placeholders lose the id again. A page without
@@ -427,15 +435,15 @@ The script tag is `mira.js`. Every other file belongs to one release, has the ve
 from beside themselves), never changes, and is cached for a year. `mira.js` carries their integrity
 hashes, so a page that pins `mira.js` with Subresource Integrity pins every file it loads.
 
-| File                         | Loaded                                                         | gzip    |
-| ---------------------------- | -------------------------------------------------------------- | ------- |
-| `mira.js`                    | on every page                                                  | 9.0 kB  |
-| `mira-consent@<version>.js`  | once a banner from the table above is detected                 | 1.9 kB  |
-| `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                  | 1.7 kB  |
-| `mira-signals@<version>.js`  | when the project detects behavior signals                      | 6.2 kB  |
-| `mira-handoff@<version>.js`  | on a page with a Calendly, Cal.com, Typeform or Tally link     | 1.5 kB  |
-| `mira-recorder@<version>.js` | when the server records the visit, with analytics consent      | 28.6 kB |
-| `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it | 7.8 kB  |
+| File                         | Loaded                                                                                                  | gzip    |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ------- |
+| `mira.js`                    | on every page                                                                                           | 9.0 kB  |
+| `mira-consent@<version>.js`  | once a banner from the table above is detected                                                          | 1.9 kB  |
+| `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                                                           | 1.7 kB  |
+| `mira-signals@<version>.js`  | when the project detects behavior signals                                                               | 6.2 kB  |
+| `mira-handoff@<version>.js`  | on a page that embeds Calendly, Cal.com, Typeform or Tally (or links to one, with `data-handoff-links`) | 1.5 kB  |
+| `mira-recorder@<version>.js` | when the server records the visit, with analytics consent                                               | 28.6 kB |
+| `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it                                          | 7.8 kB  |
 
 A first-party proxy forwards `/sdk/mira-*@<version>.js` like the script. A copied, self-hosted
 `mira.js` needs the files beside it under those names (`dist/mira-consent.js` as
@@ -522,8 +530,9 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
   own. Do not `await` or `try` them.
 - **One client:** create it once per page, in one module, and import it; `createMira` outside a
   browser returns a client that does nothing, so server rendering needs no guard.
-- **Booking and form tools:** the SDK puts the visitor id into Calendly, Cal.com, Typeform and
-  Tally links, frames and embeds by itself, with analytics consent; write no code for it. Only
-  Typeform and Tally forms need a hidden field named `mira_aid`.
+- **Booking and form tools:** the SDK puts the visitor id into embedded Calendly, Cal.com,
+  Typeform and Tally widgets and forms by itself, with analytics consent; write no code for it.
+  Plain links to them get it only with `handoffLinks: true` (tag: `data-handoff-links="true"`).
+  Only Typeform and Tally forms need a hidden field named `mira_aid`.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

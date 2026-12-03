@@ -20,12 +20,14 @@
  * - `data-autocapture="false"`: turn off all autocapture. `data-spa`, `data-engagement`,
  *   `data-outbound`, `data-downloads`, `data-forms` set to `"false"` turn off one part. Behavior
  *   signals follow the project's setting; `data-autocapture="false"` turns them off too.
+ * - `data-handoff-links="true"`: the visitor's id also goes into plain links to Calendly, Cal.com,
+ *   Typeform and Tally, not only into their embeds (`handoffLinks`).
  *
  * What only some pages need is a file of its own beside this one, of the same release, cached for a
  * year and loaded only on a page that needs it: the CMP adapters' subscriptions once a banner is
  * detected, Shopify mode's parts for `data-consent="shopify"`, the recorder for a recorded session,
- * the signals detector for a project that detects them and the visitor id handoff for a page with
- * a Calendly, Cal.com, Typeform or Tally link.
+ * the signals detector for a project that detects them and the visitor id handoff for a page that
+ * embeds Calendly, Cal.com, Typeform or Tally.
  */
 import { watchNavigation } from "./autocapture";
 import { watchEngagement, watchInteractions } from "./behavior";
@@ -64,10 +66,9 @@ function optionsFromScript(script: HTMLScriptElement | null): MiraOptions | unde
   if (!data?.key) return undefined;
   let origin: string | undefined;
   try {
-    origin = script?.src ? new URL(script.src).origin : undefined;
-  } catch {
-    origin = undefined;
-  }
+    // An inline script has no `src`, and `new URL("")` throws.
+    origin = new URL(script?.src ?? "").origin;
+  } catch {}
   return {
     key: data.key,
     host: data.host || origin,
@@ -76,7 +77,6 @@ function optionsFromScript(script: HTMLScriptElement | null): MiraOptions | unde
       data.autocapture === "false"
         ? false
         : {
-            pageviews: true,
             spa: data.spa !== "false",
             engagement: data.engagement !== "false",
             outbound: data.outbound !== "false",
@@ -84,6 +84,7 @@ function optionsFromScript(script: HTMLScriptElement | null): MiraOptions | unde
             forms: data.forms !== "false",
           },
     debug: data.debug === "true",
+    handoffLinks: data.handoffLinks === "true",
   };
 }
 

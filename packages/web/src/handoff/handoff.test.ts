@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { createMira } from "../mira";
 import { fakeHost, tick } from "../test/fake-host";
-import { FakePage, selects, type FakeElement } from "../test/fake-dom";
+import { FakePage, type FakeElement } from "../test/fake-dom";
 import {
   handoffControl,
-  HANDOFF_SELECTOR,
   type CreateHandoff,
+  type HandoffFactory,
   type HandoffUpdate,
 } from "./control";
 import { createHandoff } from "./handoff";
@@ -14,11 +14,12 @@ import { createHandoff } from "./handoff";
 const A = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const B = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c";
 
-function started(id: string | undefined = A) {
+/** `links`: the site turned on `handoffLinks`; off, as in the SDK, unless a test says so. */
+function started({ links = false } = {}) {
   const page = new FakePage();
   const life = new AbortController();
-  const update = createHandoff(page.host, life.signal);
-  return { page, life, update, id, start: () => update(id) };
+  const update = createHandoff(page.host, life.signal, links);
+  return { page, life, update, start: () => update(A) };
 }
 
 function child(page: FakePage, index: number): FakeElement {
@@ -30,8 +31,27 @@ const src = (element: FakeElement) => element.getAttribute("src") ?? "";
 const search = (href: string | null) => new URL(href ?? "").searchParams;
 
 describe("links and frames on the page", () => {
-  test("links of each tool get the id in their own place, others stay", () => {
+  test("by default links stay as they are, frames and placeholders get the id", () => {
     const { page, start } = started();
+    const calendly = page.add("a", { href: "https://calendly.com/acme/30min" });
+    const tally = page.add("a", { href: "https://tally.so/r/abc" });
+    const typeform = page.add("div", { "data-tf-widget": "abc" });
+    const frame = page.add("iframe", { src: "https://tally.so/embed/abc" });
+    start();
+    const later = page.add("a", { href: "https://cal.com/john/intro" });
+    tally.setAttribute("href", "https://tally.so/r/next");
+    page.flush();
+
+    expect(calendly.getAttribute("href")).toBe("https://calendly.com/acme/30min");
+    expect(tally.getAttribute("href")).toBe("https://tally.so/r/next");
+    expect(later.getAttribute("href")).toBe("https://cal.com/john/intro");
+    expect(typeform.getAttribute("data-tf-hidden")).toBe(`mira_aid=${A}`);
+    expect(frame.parent).toBeUndefined();
+    expect(src(child(page, 3))).toBe(`https://tally.so/embed/abc?mira_aid=${A}`);
+  });
+
+  test("links of each tool get the id in their own place when turned on, others stay", () => {
+    const { page, start } = started({ links: true });
     const calendly = page.add("a", { href: "https://calendly.com/acme/30min" });
     const cal = page.add("a", { href: "https://app.cal.com/john/intro" });
     const typeform = page.add("a", { href: "https://acme.typeform.com/to/abc#source=x" });
@@ -55,7 +75,7 @@ describe("links and frames on the page", () => {
   });
 
   test("a link added later gets the id, and the page settles", () => {
-    const { page, start } = started();
+    const { page, start } = started({ links: true });
     start();
     const box = page.add("div");
     const link = page.add("a", { href: "https://tally.so/r/abc" }, box);
@@ -64,7 +84,7 @@ describe("links and frames on the page", () => {
   });
 
   test("a link whose href the page changes gets the id again", () => {
-    const { page, start } = started();
+    const { page, start } = started({ links: true });
     const link = page.add("a", { href: "https://example.com/" });
     start();
     link.setAttribute("href", "https://tally.so/r/next");
@@ -122,7 +142,7 @@ describe("links and frames on the page", () => {
   });
 
   test("a new id (reset) replaces the old one in links", () => {
-    const { page, update } = started();
+    const { page, update } = started({ links: true });
     const link = page.add("a", { href: "https://calendly.com/acme?x=1" });
     update(A);
     update(B);
@@ -132,7 +152,7 @@ describe("links and frames on the page", () => {
   });
 
   test("a salesforce_uuid the customer uses stays, before and after a new id", () => {
-    const { page, update } = started();
+    const { page, update } = started({ links: true });
     const link = page.add("a", { href: "https://calendly.com/acme?salesforce_uuid=lead-42" });
     update(A);
     update(B);
@@ -141,7 +161,7 @@ describe("links and frames on the page", () => {
   });
 
   test("without an id the links and placeholders lose it again, frames stay", () => {
-    const { page, update } = started();
+    const { page, update } = started({ links: true });
     const link = page.add("a", { href: "https://tally.so/r/abc?x=1" });
     const typeform = page.add("div", { "data-tf-widget": "abc", "data-tf-hidden": "plan=pro" });
     const cal = page.add("div", {
@@ -165,7 +185,7 @@ describe("links and frames on the page", () => {
   });
 
   test("a link added while there is no id stays as it is", () => {
-    const { page, update } = started();
+    const { page, update } = started({ links: true });
     update(A);
     update(undefined);
     const link = page.add("a", { href: "https://tally.so/r/abc" });
@@ -232,7 +252,7 @@ describe("the tools' placeholders", () => {
 
 describe("life of the handoff", () => {
   test("it watches the page once, and stops with the instance", () => {
-    const { page, life, update } = started();
+    const { page, life, update } = started({ links: true });
     update(A);
     update(B);
     life.abort();
@@ -247,7 +267,7 @@ describe("life of the handoff", () => {
     const life = new AbortController();
     life.abort();
     const link = page.add("a", { href: "https://tally.so/r/abc" });
-    createHandoff(page.host, life.signal)(A);
+    createHandoff(page.host, life.signal, true)(A);
     expect(link.getAttribute("href")).toBe("https://tally.so/r/abc");
   });
 
@@ -256,56 +276,76 @@ describe("life of the handoff", () => {
     page.add("a", { href: "https://tally.so/r/abc" }).setAttribute = () => {
       throw new Error("the page's own code");
     };
-    expect(() => createHandoff(page.host, new AbortController().signal)(A)).not.toThrow();
+    expect(() => createHandoff(page.host, new AbortController().signal, true)(A)).not.toThrow();
   });
 });
 
-const found = (tag: string, attributes: Record<string, string>) =>
-  selects(HANDOFF_SELECTOR, tag.toUpperCase(), attributes);
+/** Whether the control in mira.js loads the handoff file for a page with this one element. */
+async function found(tag: string, attributes: Record<string, string>, links = true) {
+  const { page, update, loads } = control({ links });
+  page.add(tag, attributes);
+  update(A);
+  await tick();
+  return loads() === 1;
+}
 
 describe("what mira.js looks for", () => {
-  test("links, frames and embed scripts of each tool", () => {
-    expect(found("a", { href: "https://calendly.com/acme/30min" })).toBe(true);
-    expect(found("a", { href: "https://team.calendly.com/x" })).toBe(true);
-    expect(found("a", { href: "https://cal.com/john/intro" })).toBe(true);
-    expect(found("a", { href: "https://app.cal.com/john/intro" })).toBe(true);
-    expect(found("a", { href: "https://form.typeform.com/to/abc" })).toBe(true);
-    expect(found("a", { href: "https://acme.typeform.com/to/abc" })).toBe(true);
-    expect(found("a", { href: "https://tally.so/r/abc" })).toBe(true);
-    expect(found("iframe", { src: "https://calendly.com/acme" })).toBe(true);
-    expect(found("iframe", { src: "https://form.typeform.com/to/abc" })).toBe(true);
-    expect(found("iframe", { src: "https://tally.so/embed/abc" })).toBe(true);
-    expect(found("iframe", { src: "https://app.cal.com/john" })).toBe(true);
-    expect(found("script", { src: "https://assets.calendly.com/assets/external/widget.js" })).toBe(
-      true,
-    );
-    expect(found("script", { src: "https://embed.typeform.com/next/embed.js" })).toBe(true);
-    expect(found("script", { src: "https://tally.so/widgets/embed.js" })).toBe(true);
-    expect(found("script", { src: "https://app.cal.com/embed/embed.js" })).toBe(true);
+  test("links, when turned on, frames and embed scripts of each tool", async () => {
+    expect(await found("a", { href: "https://calendly.com/acme/30min" })).toBe(true);
+    expect(await found("a", { href: "https://team.calendly.com/x" })).toBe(true);
+    expect(await found("a", { href: "https://cal.com/john/intro" })).toBe(true);
+    expect(await found("a", { href: "https://app.cal.com/john/intro" })).toBe(true);
+    expect(await found("a", { href: "https://form.typeform.com/to/abc" })).toBe(true);
+    expect(await found("a", { href: "https://acme.typeform.com/to/abc" })).toBe(true);
+    expect(await found("a", { href: "https://tally.so/r/abc" })).toBe(true);
+    expect(await found("iframe", { src: "https://calendly.com/acme" })).toBe(true);
+    expect(await found("iframe", { src: "https://form.typeform.com/to/abc" })).toBe(true);
+    expect(await found("iframe", { src: "https://tally.so/embed/abc" })).toBe(true);
+    expect(await found("iframe", { src: "https://app.cal.com/john" })).toBe(true);
+    expect(
+      await found("script", { src: "https://assets.calendly.com/assets/external/widget.js" }),
+    ).toBe(true);
+    expect(await found("script", { src: "https://embed.typeform.com/next/embed.js" })).toBe(true);
+    expect(await found("script", { src: "https://tally.so/widgets/embed.js" })).toBe(true);
+    expect(await found("script", { src: "https://app.cal.com/embed/embed.js" })).toBe(true);
   });
 
-  test("not unrelated pages", () => {
-    expect(found("a", { href: "https://example.com/calendar" })).toBe(false);
-    expect(found("a", { href: "/pricing" })).toBe(false);
-    expect(found("a", { class: "cal.com" })).toBe(false);
-    expect(found("iframe", { src: "https://www.youtube.com/embed/x" })).toBe(false);
-    expect(found("script", { src: "https://cdn.example/app.js" })).toBe(false);
-    expect(found("div", { id: "calendly.com" })).toBe(false);
+  test("without links, only frames and embed scripts", async () => {
+    expect(await found("a", { href: "https://calendly.com/acme/30min" }, false)).toBe(false);
+    expect(await found("a", { href: "https://tally.so/r/abc" }, false)).toBe(false);
+    expect(await found("iframe", { src: "https://calendly.com/acme" }, false)).toBe(true);
+    expect(await found("script", { src: "https://embed.typeform.com/next/embed.js" }, false)).toBe(
+      true,
+    );
+    expect(await found("script", { src: "https://app.cal.com/embed/embed.js" }, false)).toBe(true);
+  });
+
+  test("not unrelated pages", async () => {
+    expect(await found("a", { href: "https://example.com/calendar" })).toBe(false);
+    expect(await found("a", { href: "/pricing" })).toBe(false);
+    expect(await found("a", { class: "cal.com" })).toBe(false);
+    expect(await found("iframe", { src: "https://www.youtube.com/embed/x" })).toBe(false);
+    expect(await found("script", { src: "https://cdn.example/app.js" })).toBe(false);
+    expect(await found("div", { id: "calendly.com" })).toBe(false);
   });
 });
 
-function control() {
+function control({ links = false } = {}) {
   const page = new FakePage();
   const life = new AbortController();
   const calls: (string | undefined)[] = [];
+  const switches: boolean[] = [];
   let loads = 0;
-  const create: CreateHandoff = () => (id) => void calls.push(id);
+  const create: CreateHandoff = (_host, _signal, on) => {
+    switches.push(on);
+    return (id) => void calls.push(id);
+  };
   const load = () => {
     loads += 1;
     return Promise.resolve(create);
   };
-  const update = handoffControl(load)(page.host, life.signal);
-  return { page, life, update, calls, loads: () => loads };
+  const update = handoffControl(load)(page.host, life.signal, links);
+  return { page, life, update, calls, switches, loads: () => loads };
 }
 
 describe("the control in mira.js", () => {
@@ -318,9 +358,24 @@ describe("the control in mira.js", () => {
     expect(loads()).toBe(0);
   });
 
+  test("a page with only links loads it only when links are on, and hands the file the switch", async () => {
+    const off = control();
+    off.page.add("a", { href: "https://tally.so/r/abc" });
+    off.update(A);
+    await tick();
+    expect(off.loads()).toBe(0);
+
+    const on = control({ links: true });
+    on.page.add("a", { href: "https://tally.so/r/abc" });
+    on.update(A);
+    await tick();
+    expect(on.loads()).toBe(1);
+    expect(on.switches).toEqual([true]);
+  });
+
   test("without an id it does not look at all", async () => {
     const { page, update, loads } = control();
-    page.add("a", { href: "https://tally.so/r/abc" });
+    page.add("iframe", { src: "https://tally.so/embed/abc" });
     update(undefined);
     await tick();
     expect(loads()).toBe(0);
@@ -347,7 +402,7 @@ describe("the control in mira.js", () => {
     update(A);
     await tick();
     expect(loads()).toBe(0);
-    page.add("a", { href: "https://cal.com/john/intro" });
+    page.add("script", { src: "https://app.cal.com/embed/embed.js" });
     update(A);
     await tick();
     expect(loads()).toBe(1);
@@ -366,6 +421,7 @@ describe("the control in mira.js", () => {
     const update = handoffControl(() => Promise.reject(new Error("blocked")))(
       page.host,
       new AbortController().signal,
+      true,
     );
     update(A);
     await tick();
@@ -376,20 +432,31 @@ describe("the control in mira.js", () => {
 describe("the instance tells the handoff", () => {
   const options = { key: "pk_test_123", host: "https://ingest.example" };
 
-  function instance(consent: { analytics: boolean; marketing: boolean }) {
+  function instance(consent: { analytics: boolean; marketing: boolean }, handoffLinks?: boolean) {
     const fake = fakeHost();
     const told: (string | undefined)[] = [];
+    const switches: boolean[] = [];
     const update: HandoffUpdate = (id) => void told.push(id);
+    const factory: HandoffFactory = (_host, _signal, links) => {
+      switches.push(links);
+      return update;
+    };
     const mira = createMira(
-      { ...options, consent },
+      { ...options, consent, handoffLinks },
       fake.host,
       undefined,
       undefined,
       undefined,
-      () => update,
+      factory,
     );
-    return { fake, mira, told };
+    return { fake, mira, told, switches };
   }
+
+  test("links stay off unless the options turn them on", () => {
+    const consent = { analytics: true, marketing: false };
+    expect(instance(consent).switches).toEqual([false]);
+    expect(instance(consent, true).switches).toEqual([true]);
+  });
 
   test("with analytics consent it gets the anonymous id, and a new one after reset", () => {
     const { mira, told } = instance({ analytics: true, marketing: false });
