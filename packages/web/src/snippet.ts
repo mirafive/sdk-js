@@ -23,14 +23,16 @@
  *
  * What only some pages need is a file of its own beside this one, of the same release, cached for a
  * year and loaded only on a page that needs it: the CMP adapters' subscriptions once a banner is
- * detected, Shopify mode's parts for `data-consent="shopify"`, the recorder for a recorded session
- * and the signals detector for a project that detects them.
+ * detected, Shopify mode's parts for `data-consent="shopify"`, the recorder for a recorded session,
+ * the signals detector for a project that detects them and the visitor id handoff for a page with
+ * a Calendly, Cal.com, Typeform or Tally link.
  */
 import { watchNavigation } from "./autocapture";
 import { watchEngagement, watchInteractions } from "./behavior";
 import { lazyAdapters, type ConsentFile } from "./consent/lazy";
 import type { ConsentChoice, Host } from "./consent/types";
 import { createCore, type Mira, type MiraOptions, type ShopifyParts } from "./core";
+import { type CreateHandoff, handoffControl } from "./handoff/control";
 import { replayControl } from "./replay/control";
 import { scriptLoader } from "./replay/script-loader";
 import { siblingLoader } from "./sibling";
@@ -98,6 +100,7 @@ function boot() {
   const instance: Mira = createCore(undefined, window as unknown as Host, {
     replay: replayControl(scriptLoader(src, document)),
     signals: signalsControl(siblingLoader<CreateSignals>(src, document, "signals")),
+    handoff: handoffControl(siblingLoader<CreateHandoff>(src, document, "handoff")),
     adapters: lazyAdapters(siblingLoader<ConsentFile>(src, document, "consent")),
     shopify: siblingLoader<ShopifyParts>(src, document, "shopify"),
     capture: {

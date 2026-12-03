@@ -123,6 +123,7 @@
         "packages/web/src/signals/signals.test.ts",
         "packages/web/src/signals/vitals.ts",
         "packages/web/src/snippet.ts",
+        "packages/web/src/test/fake-dom.ts",
         "packages/web/src/test/fake-host.ts"
       ],
       "rules": {

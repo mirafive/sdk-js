@@ -27,6 +27,7 @@ import {
   type Host,
 } from "./consent/types";
 import { buildContext, readClientHints, type ClientHints, type PageInfo } from "./context";
+import type { HandoffFactory, HandoffUpdate } from "./handoff/control";
 import type { ReplayControl, ReplayFactory } from "./replay/control";
 import type { shopifyStorefront } from "./shopify/storefront";
 import type { Signals, SignalsFactory } from "./signals/control";
@@ -180,6 +181,8 @@ export interface Parts {
   replay?: ReplayFactory;
   /** Behavior signals: how the detector file loads; pixel mode passes none. */
   signals?: SignalsFactory;
+  /** Handing the visitor's id to booking and form tools: how the handoff file loads. */
+  handoff?: HandoffFactory;
   /** The CMP adapters `consent: 'auto'` tries when the options name none. */
   adapters?: readonly ConsentAdapter[];
   /** Shopify mode's parts: at hand (npm), or loaded the first time a page asks for the mode (script tag). */
@@ -231,6 +234,7 @@ export function createCore<Events extends EventMap = EventMap>(
   let transport: Transport | undefined;
   let replay: ReplayControl | undefined;
   let signals: Signals | undefined;
+  let handoff: HandoffUpdate | undefined;
 
   let status: ConsentStatus = UNKNOWN;
   let anonymousId: string | undefined;
@@ -376,6 +380,7 @@ export function createCore<Events extends EventMap = EventMap>(
 
   /** Autocapture's entry: one pageview per distinct page, however many signals fired. */
   function autoPage() {
+    tellHandoff();
     if (pageKey(host.location.href) === lastPageKey) return;
     capturePage();
   }
@@ -504,11 +509,17 @@ export function createCore<Events extends EventMap = EventMap>(
   }
 
   function announceId() {
+    tellHandoff();
     try {
       onAnonymousId?.(anonymousId);
     } catch (error) {
       warn("onAnonymousId failed", error);
     }
+  }
+
+  /** The handoff never throws: its control and its file catch for themselves. */
+  function tellHandoff() {
+    handoff?.(analytics() ? anonymousId : undefined);
   }
 
   /**
@@ -609,6 +620,7 @@ export function createCore<Events extends EventMap = EventMap>(
             enqueue("track", name, { properties }, url ? { ...pageNow(), url } : undefined),
         })
       : undefined;
+    handoff = parts.handoff?.(host, signal);
     transport = createTransport({
       host: origin,
       key: settings.key,
