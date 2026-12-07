@@ -59,7 +59,7 @@
     "@mirafive/protocol": "workspace:^2.8.1"
   },
   "devDependencies": {
-    "@rrweb/record": "2.2.2",
+    "@rrweb/record": "2.3.1",
     "terser": "^5.51.4"
   }
 }
