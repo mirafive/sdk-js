@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.6.0 — 2026-12-23
+
+### Added
+
+- `mira.pending`: how many events still wait. After `await mira.flush()`, a payment webhook can answer
+  with an error while it is not 0, and the provider sends the webhook again.
+- The error code `unavailable` for events that are kept and go later. `dropped` now always means lost.
+- `timestamp` and a subscription's period take epoch seconds, as Stripe's `created` has them.
+
+### Changed
+
+- A batch that cannot be delivered is kept, not dropped. It goes first once the network has been left
+  alone for 30 s, with the same event ids, until the ingest takes it or the process ends. Up to 10,000
+  events wait; beyond that the oldest go, revenue last, in one report. `shutdown()` tries once more and
+  reports what is left as `dropped`.
+- Batches are split by size as well as by number.
+- A list of objects in properties or traits is reported (`invalid_input`) instead of being left out
+  without a word.
+- Requires `@mirafive/protocol` 2.9.0.
+
+### Fixed
+
+- Orders were lost in short outages: with the ingest down for 10 s, three of four clients that had one
+  order each lost it, with 20 s all of them.
+- `new Mira()` at module level stopped a Cloudflare Worker from starting ("Disallowed operation called
+  within global scope").
+- On Cloudflare Workers, a request that ended without `waitUntil` left a flush that never finished, and
+  no later flush sent anything. The next one now takes over.
+- A batch over 512 KiB was refused whole. A revenue event too large on its own now goes without its
+  lines and properties; any other one is refused before it is sent.
+- Epoch seconds as `timestamp` put an event into January 1970.
+
 ## 2.5.1
 
 ### Added

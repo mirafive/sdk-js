@@ -13,9 +13,9 @@ this one; on Convex use `@mirafive/convex`.
 2. **Keys:** the secret key (`mira_sk_…`) is `MIRAFIVE_SECRET_KEY` in the server's environment,
    and the person puts it there: never ask for it in a conversation, and never write it into
    client code, a public env variable or the repository. The client refuses a public key
-   (`mira_pk_…`). Create one client per process, `const mira = new Mira()` (in a script,
-   `await using mira = new Mira()`); it reads the variable, and `MIRAFIVE_HOST` where MIRA FIVE's
-   setup names a host. `enabled: false` in tests sends nothing and needs no key.
+   (`mira_pk_…`). Create one client per process, at module level, `const mira = new Mira()` (in a
+   script, `await using mira = new Mira()`); it reads the variable, and `MIRAFIVE_HOST` where MIRA
+   FIVE's setup names a host. `enabled: false` in tests sends nothing and needs no key.
 3. **Browser:** none here; the browser SDK is `@mirafive/web` or the framework's package. Take the
    visitor's `mira.anonymousId` from the browser with the request that reaches this server.
 4. **Consent:** server facts (a paid invoice, a plan change) need nothing: the default is
@@ -50,5 +50,8 @@ this one; on Convex use `@mirafive/convex`.
   `retract` return nothing and never throw. Do not `await` or `try` them. Batches go out by
   themselves; call `await mira.flush()` before a serverless function returns (or give it to the
   platform's `waitUntil`), and `await mira.shutdown()` when a script or server exits.
+- **Outages** need no code: undelivered events wait in memory and go later, while the process lives.
+  In a payment webhook, `await mira.flush()` and answer 503 while `mira.pending` is not 0: the
+  provider then sends the webhook again, and the stable `eventId` counts it once.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` as `anonymousId` on server
   events, so a purchase joins the visit and its source.

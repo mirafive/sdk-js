@@ -2,8 +2,8 @@
  * `@mirafive/node`: the MIRA FIVE server SDK for Node, Bun, Deno, Convex and edge runtimes.
  *
  * Only web platform APIs are used (`fetch`, Web Crypto, `AbortSignal.timeout`), so it runs
- * anywhere. Sessions, identity and attribution happen on the MIRA FIVE server; this SDK delivers
- * events reliably, and at most once per `event_id`.
+ * anywhere. Sessions, identity and attribution happen on the MIRA FIVE server; this SDK checks
+ * events and delivers them (`delivery.ts`), each `event_id` counting once.
  */
 import {
   backoffMs,
@@ -40,6 +40,8 @@ import {
   type WireEvent,
 } from "@mirafive/protocol";
 
+import { Delivery, MAX_DELAY_MS, MAX_EVENTS_BYTES, type Encoded } from "./delivery";
+import { MiraError } from "./error";
 import { VERSION } from "./version";
 
 export { eventIdFor, uuidv7 } from "@mirafive/protocol";
@@ -56,16 +58,10 @@ export type {
   TouchpointChannel,
   TouchpointKind,
 } from "@mirafive/protocol";
+export { MiraError, type MiraErrorCode } from "./error";
 export { VERSION } from "./version";
 
 export const LIBRARY = { name: "@mirafive/node", version: VERSION } as const;
-
-/** Events kept in memory while the ingest is unreachable; the oldest are dropped beyond this. */
-const MAX_QUEUE = 10_000;
-/** After a batch failed for good, how long the network is left alone (see `flushDeadlineMs`). */
-const BREAKER_MS = 30_000;
-/** The longest a timer can wait in every runtime (a signed 32-bit number of milliseconds). */
-const MAX_DELAY_MS = 2_147_483_647;
 
 /**
  * Your events and their properties, for autocomplete and type checks:
@@ -96,64 +92,19 @@ export interface MiraOptions {
   timeoutMs?: number;
   /**
    * What one flush may spend on attempts and waits together. A batch whose retries would pass it
-   * is reported as dropped, like one whose retries are used up; then the network is left alone
-   * for 30 s and the other events wait in the queue. Default 30 000 ms.
+   * is reported (`unavailable`) and kept, like one whose retries are used up; then the network is
+   * left alone for 30 s, and the batch goes first after it. Default 30 000 ms.
    */
   flushDeadlineMs?: number;
-  /** A longer `Retry-After` is not waited for: the batch is reported instead. Default 30 000 ms. */
+  /**
+   * A flush does not wait for a longer `Retry-After`: the batch is kept, and sent again once that
+   * time has passed. Default 30 000 ms.
+   */
   maxRetryAfterMs?: number;
   /** Receives every problem. Default: `console.error`. The event methods never throw. */
   onError?: (error: MiraError) => void;
   /** A custom `fetch` (tests, proxies). Default: the global one, looked up on every request. */
   fetch?: Fetch;
-}
-
-/**
- * What went wrong, for `onError`:
- * - `config`: a missing or wrong key, the client cannot send
- * - `invalid_input`: an event was not queued, or one of its details was dropped; `message` says which field
- * - `rejected`: the ingest refused single events of a batch (see `eventIds`)
- * - `dropped`: a batch was given up after retries or refused as a whole (`status`)
- * - `queue_full`: the ingest was unreachable for long; the oldest events were dropped
- * - `shut_down`: an event arrived after `shutdown()`
- *
- * `checkConnection` and `deletePerson` throw, with `config` (the key is missing, wrong or public:
- * do not retry), `invalid_input` (the user id is not usable: do not retry), `rate_limited` and
- * `unavailable` (the ingest or the network failed: retry later, see `MiraError.retryable`).
- */
-export type MiraErrorCode =
-  | "config"
-  | "invalid_input"
-  | "rejected"
-  | "dropped"
-  | "queue_full"
-  | "shut_down"
-  | "rate_limited"
-  | "unavailable";
-
-export class MiraError extends Error {
-  override readonly name = "MiraError";
-  readonly code: MiraErrorCode;
-  /** The HTTP status of the answer, when there was one. */
-  readonly status: number | undefined;
-  /** The `event_id`s that were not delivered. */
-  readonly eventIds: string[];
-
-  constructor(
-    code: MiraErrorCode,
-    message: string,
-    options: { status?: number; eventIds?: string[]; cause?: unknown } = {},
-  ) {
-    super(`MIRA FIVE: ${message}`, { cause: options.cause });
-    this.code = code;
-    this.status = options.status;
-    this.eventIds = options.eventIds ?? [];
-  }
-
-  /** Whether the same call may succeed later: a busy or unreachable ingest, not a wrong key or id. */
-  get retryable(): boolean {
-    return this.code === "rate_limited" || this.code === "unavailable";
-  }
 }
 
 /** Options of `deletePerson`. */
@@ -168,7 +119,10 @@ export interface DeletePersonOptions {
  */
 export type ConsentInput = "not_applicable" | { analytics: PurposeInput; marketing?: PurposeInput };
 
-/** When something happened. Past values are fine with a secret key (backfills). */
+/**
+ * When something happened: a `Date`, an ISO string, or epoch time in milliseconds or seconds
+ * (Stripe's `created`). Past values are fine with a secret key (backfills).
+ */
 export type TimeInput = Date | string | number;
 
 /** What the end user's request tells about where and how the event happened. */
@@ -328,27 +282,22 @@ export interface TouchpointInput extends Common {
 
 type QueuedEvent = WireEvent & { event_id: string };
 
-/** The buffer and delivery state a client shares with every scope made by `with()`. */
-interface State {
-  queue: QueuedEvent[];
-  timer: ReturnType<typeof setTimeout> | undefined;
-  /** The running flush; flushes are serialised so batches keep their order. */
-  flushing: Promise<void>;
-  closed: boolean;
-  seq: number;
-  /** Until when the network is left alone after a failed batch (epoch ms). */
-  openUntil: number;
-}
-
 /** A whole number within bounds, or the fallback for anything else (NaN, Infinity, a string). */
 function bounded(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.min(Math.max(min, Math.floor(value)), max);
 }
 
+/**
+ * Numbers in this range are epoch seconds, as Stripe gives them: any time from 1973 on. Read as
+ * milliseconds they would lie in 1970 to 1973, where nobody looks for an order.
+ */
+const isSeconds = (value: number) => value >= 1e8 && value < 1e11;
+
 function toIso(value: TimeInput | undefined): string {
   if (value === undefined) return new Date().toISOString();
-  const date = value instanceof Date ? value : new Date(value);
+  const seconds = typeof value === "number" && isSeconds(value);
+  const date = value instanceof Date ? value : new Date(seconds ? value * 1000 : value);
   if (Number.isNaN(date.getTime())) {
     throw new MiraError("invalid_input", `invalid timestamp: ${String(value)}`);
   }
@@ -406,17 +355,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const oneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
   values.some((known) => known === value);
 
-/** The `BatchResult` fields a client reads, from an answer body of any shape. */
-function rejectedOf(body: unknown): { index: number; reason: string }[] {
-  const list = isRecord(body) ? body.rejected : undefined;
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((item: unknown) =>
-    isRecord(item) && typeof item.index === "number"
-      ? [{ index: item.index, reason: String(item.reason) }]
-      : [],
-  );
-}
-
 function isErasure(body: unknown): body is PersonErasure {
   return isRecord(body) && typeof body.request_id === "string" && isRecord(body.deleted);
 }
@@ -430,6 +368,13 @@ function env(name: string): string | undefined {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** An event as it waits and travels. */
+function encode(event: QueuedEvent): Encoded {
+  const json = JSON.stringify(event);
+  const bytes = new TextEncoder().encode(json).length;
+  return { id: event.event_id, json, bytes, money: event.revenue !== undefined };
+}
 
 /**
  * The server client. One per process is enough; it batches and retries on its own.
@@ -445,41 +390,43 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable {
   private readonly key: string;
   private readonly host: string;
-  private readonly endpoint: string;
   private readonly enabled: boolean;
-  private readonly flushAt: number;
-  private readonly flushIntervalMs: number;
-  private readonly maxRetries: number;
   private readonly timeoutMs: number;
-  private readonly flushDeadlineMs: number;
   private readonly maxRetryAfterMs: number;
   private readonly onError: (error: MiraError) => void;
   private readonly customFetch: Fetch | undefined;
-  private readonly state: State = {
-    queue: [],
-    timer: undefined,
-    flushing: Promise.resolve(),
-    closed: false,
-    seq: 0,
-    openUntil: 0,
-  };
-  /** A random stream per client, memory only, and its batch count from 1 (lost-batch detection). */
-  private readonly stream = crypto.randomUUID();
-  /** What `with()` fills in; shared state stays in `state`. */
+  /** The queue and its delivery, shared with every scope made by `with()`. */
+  private readonly delivery: Delivery;
+  /** What `with()` fills in. */
   private scope: Scope = {};
 
   constructor(options: MiraOptions = {}) {
     this.key = options.secretKey ?? env("MIRAFIVE_SECRET_KEY") ?? "";
     this.host = trimHost(options.host ?? env("MIRAFIVE_HOST") ?? DEFAULT_HOST);
-    this.endpoint = `${this.host}/v1/batch`;
-    this.flushAt = bounded(options.flushAt, 50, 1, LIMITS.eventsPerBatch);
-    this.flushIntervalMs = bounded(options.flushIntervalMs, 2_000, 0, MAX_DELAY_MS);
-    this.maxRetries = bounded(options.maxRetries, 5, 0, 10);
     this.timeoutMs = bounded(options.timeoutMs, 10_000, 1, MAX_DELAY_MS);
-    this.flushDeadlineMs = bounded(options.flushDeadlineMs, 30_000, 1, MAX_DELAY_MS);
     this.maxRetryAfterMs = bounded(options.maxRetryAfterMs, 30_000, 0, MAX_DELAY_MS);
     this.onError = options.onError ?? ((error) => console.error(error));
     this.customFetch = options.fetch;
+    this.delivery = new Delivery({
+      post: (body, timeoutMs) =>
+        this.request(`${this.host}/v1/batch`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${this.key}`,
+            "user-agent": `${LIBRARY.name}/${LIBRARY.version}`,
+          },
+          body,
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      report: (error) => this.report(error),
+      flushAt: bounded(options.flushAt, 50, 1, LIMITS.eventsPerBatch),
+      flushIntervalMs: bounded(options.flushIntervalMs, 2_000, 0, MAX_DELAY_MS),
+      maxRetries: bounded(options.maxRetries, 5, 0, 10),
+      timeoutMs: this.timeoutMs,
+      flushDeadlineMs: bounded(options.flushDeadlineMs, 30_000, 1, MAX_DELAY_MS),
+      maxRetryAfterMs: this.maxRetryAfterMs,
+    });
 
     let enabled = options.enabled ?? true;
     if (enabled && !this.key) {
@@ -508,7 +455,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
    * `flush()` with this client.
    */
   with(scope: Scope): Mira<Events> {
-    // Inherits everything from this client; only `scope` is its own, and `state` stays shared.
+    // Inherits everything from this client; only `scope` is its own, and the queue stays shared.
     const scoped: Mira<Events> = Object.create(this);
     scoped.scope = {
       ...this.scope,
@@ -538,7 +485,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         );
       }
       this.push(
-        { type: "track", event: name, properties: cleanProperties(input.properties) },
+        { type: "track", event: name, properties: this.clean(name, input.properties) },
         input,
       );
     });
@@ -565,7 +512,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         {
           type: "identify",
           event: "$identify",
-          traits: cleanProperties(input.traits),
+          traits: this.clean("$identify", input.traits),
           ...(externalIds ? { external_ids: externalIds } : {}),
         },
         input,
@@ -583,7 +530,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
           type: "group",
           event: "$group",
           group_id: groupId,
-          traits: cleanProperties(input.traits),
+          traits: this.clean("$group", input.traits),
         },
         input,
       );
@@ -636,7 +583,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         {
           type: "track",
           event: "$revenue",
-          properties: cleanProperties(input.properties),
+          properties: this.clean("$revenue", input.properties),
           revenue: {
             amount,
             currency: input.currency.toUpperCase(),
@@ -701,7 +648,8 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
         if (field) fields[name] = field;
       }
       // The touchpoint's own fields count towards the 64 properties, so they always fit.
-      const properties = cleanProperties(
+      const properties = this.clean(
+        "$touchpoint",
         input.properties,
         LIMITS.propertyKeys - Object.keys(fields).length,
       );
@@ -802,7 +750,7 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
    * characters is refused, never cut, so the wrong person is never erased.
    */
   async deletePerson(userId: string, options: DeletePersonOptions = {}): Promise<PersonErasure> {
-    if (this.state.closed) {
+    if (this.delivery.closed) {
       throw new MiraError("shut_down", "deletePerson: the client was shut down");
     }
     if (typeof userId !== "string" || !userId) {
@@ -884,37 +832,33 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
     }
   }
 
-  /** Sends everything waiting. Resolves once delivered or given up (see `onError`); never rejects. */
-  flush(): Promise<void> {
-    const state = this.state;
-    clearTimeout(state.timer);
-    state.timer = undefined;
-    state.flushing = state.flushing
-      .then(() => this.drain())
-      .catch((error: unknown) => {
-        this.report(new MiraError("dropped", "flush failed", { cause: error }));
-      });
-    return state.flushing;
+  /**
+   * Events accepted and not delivered yet: what an unreachable ingest makes the client keep. Zero
+   * after `flush()` means that everything is out. A webhook can answer with an error otherwise, so
+   * that its sender (Stripe) sends it again; an `entryId` or `eventId` still counts it once.
+   */
+  get pending(): number {
+    return this.delivery.pending;
   }
 
   /**
-   * Flushes, stops the timer and refuses new events. Call it before the process exits. Events
-   * that could not be sent within the flush deadline are reported as `dropped`.
+   * Sends everything waiting. Resolves once each event is delivered, refused, or kept for a later
+   * try because the ingest could not be reached (see `pending` and `onError`); never rejects.
+   */
+  async flush(): Promise<void> {
+    try {
+      await this.delivery.flush();
+    } catch (error) {
+      this.report(new MiraError("unavailable", "flush failed", { cause: error }));
+    }
+  }
+
+  /**
+   * Sends what is left, one last try included when the ingest was unreachable, and refuses new
+   * events. Call it before the process exits. What could not be delivered is reported as `dropped`.
    */
   async shutdown(): Promise<void> {
-    const state = this.state;
-    state.closed = true;
-    await this.flush();
-    clearTimeout(state.timer);
-    state.timer = undefined;
-    const left = state.queue.splice(0);
-    if (left.length) {
-      this.report(
-        new MiraError("dropped", `${left.length} event(s) not sent before shutdown`, {
-          eventIds: left.map((event) => event.event_id),
-        }),
-      );
-    }
+    await this.delivery.shutdown();
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
@@ -924,6 +868,15 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
   private request(url: string, init: RequestInit): Promise<Response> {
     // Looked up on every request, so a `fetch` replaced after this client was made is used.
     return this.customFetch ? this.customFetch(url, init) : globalThis.fetch(url, init);
+  }
+
+  /** Properties or traits as the wire takes them. A list of objects has no place there: say so. */
+  private clean(event: string, properties: unknown, maxKeys?: number) {
+    return cleanProperties(properties, maxKeys, (key) =>
+      this.report(
+        new MiraError("invalid_input", `${event}: ${key}: objects in a list are not sent`),
+      ),
+    );
   }
 
   private subscription(input: RevenueInput): NonNullable<Revenue["subscription"]> {
@@ -1009,8 +962,9 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
     input: Common,
     scope: Scope = this.scope,
   ) {
-    const state = this.state;
-    if (state.closed) throw new MiraError("shut_down", `${base.event}: the client was shut down`);
+    if (this.delivery.closed) {
+      throw new MiraError("shut_down", `${base.event}: the client was shut down`);
+    }
     if (input.eventId !== undefined && !isUuid(input.eventId)) {
       throw new MiraError(
         "invalid_input",
@@ -1033,130 +987,25 @@ export class Mira<Events extends EventMap = EventMap> implements AsyncDisposable
     if (userId) event.user_id = userId;
     if (anonymousId) event.anonymous_id = anonymousId;
 
-    if (!this.enabled) return;
-    state.queue.push(event);
-    if (state.queue.length > MAX_QUEUE) {
-      const dropped = state.queue.splice(0, state.queue.length - MAX_QUEUE);
+    let encoded = encode(event);
+    if (encoded.bytes > MAX_EVENTS_BYTES && event.revenue) {
+      // Nothing that only describes the money may cost it.
       this.report(
-        new MiraError("queue_full", "queue full, oldest events dropped", {
-          eventIds: dropped.map((item) => item.event_id),
-        }),
+        new MiraError(
+          "invalid_input",
+          "revenue: its lines and properties are too large for one request; they were dropped, the revenue is sent",
+        ),
+      );
+      const { items: _items, ...revenue } = event.revenue;
+      encoded = encode({ ...event, properties: {}, revenue });
+    }
+    if (encoded.bytes > MAX_EVENTS_BYTES) {
+      throw new MiraError(
+        "invalid_input",
+        `${base.event}: larger than a request may be (${LIMITS.bodyBytes / 1024} KiB)`,
       );
     }
-    if (state.queue.length >= this.flushAt && Date.now() >= state.openUntil) void this.flush();
-    else this.schedule(this.flushIntervalMs);
-  }
-
-  private schedule(delayMs: number) {
-    const state = this.state;
-    if (state.timer !== undefined || state.closed) return;
-    const timer = setTimeout(
-      () => {
-        state.timer = undefined;
-        void this.flush();
-      },
-      Math.min(Math.max(delayMs, state.openUntil - Date.now()), MAX_DELAY_MS),
-    );
-    // Do not keep a Node or Bun process alive just for the timer; `shutdown()` does the last flush.
-    if (isRecord(timer) && typeof timer.unref === "function") timer.unref();
-    state.timer = timer;
-  }
-
-  private async drain() {
-    const state = this.state;
-    const deadline = Date.now() + this.flushDeadlineMs;
-    while (state.queue.length) {
-      // The ingest failed a moment ago, or this flush had its time: the events wait for the timer.
-      if (Date.now() < state.openUntil || Date.now() >= deadline) {
-        this.schedule(0);
-        return;
-      }
-      const batch = state.queue.splice(0, this.flushAt);
-      // Numbered when formed, so a batch dropped for good leaves a gap the server can count.
-      state.seq += 1;
-      // One batch at a time, on purpose: order is kept and a struggling ingest is not hammered.
-      if (!(await this.send(batch, state.seq, deadline))) {
-        state.openUntil = Date.now() + BREAKER_MS;
-        if (state.queue.length) this.schedule(0);
-        return;
-      }
-    }
-  }
-
-  /**
-   * One batch with retries: the same events, ids and `seq` every time; the ingest deduplicates.
-   * False when it was given up although a later try might work, so the network is left alone.
-   */
-  private async send(batch: QueuedEvent[], seq: number, deadline: number): Promise<boolean> {
-    const eventIds = batch.map((event) => event.event_id);
-    for (let attempt = 0; ; attempt += 1) {
-      let status: number | undefined;
-      let wait = 0;
-      let cause: unknown;
-      try {
-        const response = await this.request(this.endpoint, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${this.key}`,
-            "user-agent": `${LIBRARY.name}/${LIBRARY.version}`,
-          },
-          body: JSON.stringify({
-            sent_at: new Date().toISOString(),
-            stream: this.stream,
-            seq,
-            events: batch,
-          }),
-          signal: AbortSignal.timeout(Math.max(1, Math.min(this.timeoutMs, deadline - Date.now()))),
-        });
-        status = response.status;
-        if (response.ok) {
-          const rejected = rejectedOf(await response.json().catch(() => undefined));
-          if (rejected.length) {
-            this.report(
-              new MiraError(
-                "rejected",
-                `${rejected.length} event(s) rejected: ${rejected[0]?.reason}`,
-                { status, eventIds: rejected.map((item) => eventIds[item.index] ?? "") },
-              ),
-            );
-          }
-          return true;
-        }
-        wait = retryAfterMs(response.headers.get("retry-after"));
-        if (!retryable(status)) {
-          const hint =
-            status === 401 || status === 403
-              ? " (check the secret key)"
-              : status === 402
-                ? " (the project's plan is paused)"
-                : "";
-          this.report(
-            new MiraError("dropped", `batch refused: HTTP ${status}${hint}`, { status, eventIds }),
-          );
-          return true;
-        }
-      } catch (error) {
-        cause = error;
-      }
-      const delay = backoffMs(attempt, wait);
-      let why: string | undefined;
-      if (wait > this.maxRetryAfterMs)
-        why = `: the ingest asked to wait ${Math.ceil(wait / 1000)} s`;
-      else if (attempt >= this.maxRetries) why = "";
-      else if (delay >= deadline - Date.now()) why = ": the flush deadline passed";
-      if (why !== undefined) {
-        this.report(
-          new MiraError(
-            "dropped",
-            `batch dropped after ${attempt + 1} attempt${attempt ? "s" : ""}${why}`,
-            { status, eventIds, cause },
-          ),
-        );
-        return false;
-      }
-      await sleep(delay);
-    }
+    if (this.enabled) this.delivery.push(encoded);
   }
 
   /** Runs an event method; a refused event is reported with the `eventId` it was given. */

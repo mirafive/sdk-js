@@ -89,7 +89,7 @@ describe("Mira (server)", () => {
     expect(fake.events().map((event) => event.event)).toEqual(["scoped"]);
   });
 
-  test("retries with the same event ids, then gives up after maxRetries", async () => {
+  test("retries with the same event ids, then leaves it after maxRetries", async () => {
     const fake = fakeFetch([503, "network", 429]);
     const mira = new Mira({ ...options, fetch: fake.fetch });
     mira.track({ event: "retry_me" });
@@ -105,10 +105,11 @@ describe("Mira (server)", () => {
       maxRetries: 2,
       onError: (error) => errors.push(error),
     });
-    strict.track({ event: "lost" });
+    strict.track({ event: "kept" });
     await strict.flush();
     expect(failing.sent).toHaveLength(3);
     expect(errors[0]?.eventIds).toHaveLength(1);
+    expect(strict.pending).toBe(1);
   });
 
   test("numbers batches per client, and a retry keeps its number and its events", async () => {
@@ -594,7 +595,7 @@ describe("delivery limits", () => {
       await mira.flush();
       expect(fake.sent).toHaveLength(1);
       expect(errors.map((error) => error.message)).toEqual([
-        "MIRA FIVE: batch dropped after 1 attempt: the ingest asked to wait 3600 s",
+        "MIRA FIVE: not delivered after 1 attempt: the ingest asked to wait 3600 s; 1 event kept for a later try",
       ]);
     }
 
@@ -607,7 +608,7 @@ describe("delivery limits", () => {
     expect(erase.sent).toHaveLength(1);
   });
 
-  test("a batch given up opens the breaker: the rest waits, and goes once it closes", async () => {
+  test("a batch that fails opens the breaker: it waits with the rest, and goes first once it closes", async () => {
     const clock = fixedClock();
     const fake = fakeFetch(["network"]);
     const errors: MiraError[] = [];
@@ -618,11 +619,11 @@ describe("delivery limits", () => {
       maxRetries: 0,
       onError: (error) => errors.push(error),
     });
-    mira.track({ event: "lost" });
+    mira.track({ event: "fails" });
     mira.track({ event: "waits" });
     await mira.flush();
-    expect(fake.sent.map((request) => request.body.events[0]?.event)).toEqual(["lost"]);
-    expect(errors.map((error) => error.code)).toEqual(["dropped"]);
+    expect(fake.sent.map((request) => request.body.events[0]?.event)).toEqual(["fails"]);
+    expect(errors.map((error) => error.code)).toEqual(["unavailable"]);
 
     mira.track({ event: "also_waits" });
     await mira.flush();
@@ -630,13 +631,18 @@ describe("delivery limits", () => {
 
     clock.advance(30_000);
     await mira.flush();
-    expect(fake.events().map((event) => event.event)).toEqual(["lost", "waits", "also_waits"]);
+    expect(fake.events().map((event) => event.event)).toEqual([
+      "fails",
+      "fails",
+      "waits",
+      "also_waits",
+    ]);
     await mira.shutdown();
   });
 
-  test("shutdown reports what the open breaker kept back", async () => {
+  test("shutdown tries once more, and reports what the breaker kept back", async () => {
     fixedClock();
-    const fake = fakeFetch(["network"]);
+    const fake = fakeFetch(["network", "network"]);
     const errors: MiraError[] = [];
     const mira = new Mira({
       ...options,
@@ -647,11 +653,13 @@ describe("delivery limits", () => {
     });
     mira.track({ event: "lost" });
     mira.track({ event: "kept_back" });
+    await mira.flush();
     await mira.shutdown();
-    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent).toHaveLength(2);
     expect(errors.map((error) => [error.code, error.eventIds.length])).toEqual([
-      ["dropped", 1],
-      ["dropped", 1],
+      ["unavailable", 1],
+      ["unavailable", 1],
+      ["dropped", 2],
     ]);
   });
 
@@ -665,7 +673,7 @@ describe("delivery limits", () => {
     await mira.flush();
     expect(fake.sent).toHaveLength(2);
     expect(errors[0]?.message).toBe(
-      "MIRA FIVE: batch dropped after 2 attempts: the flush deadline passed",
+      "MIRA FIVE: not delivered after 2 attempts: the flush deadline passed; 1 event kept for a later try",
     );
   });
 
