@@ -30,7 +30,10 @@ export type {
 export type { ConsentChoice, IdentifyOptions } from "@mirafive/web";
 
 /** The browser SDK's options that fit in runtime config, and the server's secret key. */
-export interface ModuleOptions extends Pick<MiraOptions, "consent" | "autocapture" | "debug"> {
+export interface ModuleOptions extends Pick<
+  MiraOptions,
+  "consent" | "autocapture" | "debug" | "handoffLinks"
+> {
   /** The project's public key (`mira_pk_…`). At runtime: `NUXT_PUBLIC_MIRAFIVE_KEY`. */
   key?: string;
   /** Ingest origin. Default `https://events.mirafive.io`. At runtime: `NUXT_PUBLIC_MIRAFIVE_HOST`. */

@@ -35,10 +35,11 @@ NUXT_MIRAFIVE_SECRET_KEY=mira_sk_…   # secret key: server only (MIRAFIVE_SECRE
 ```vue
 <script setup lang="ts">
 const mira = useMira();
-const { user } = useUserSession();
+const { ready, user } = useUserSession(); // nuxt-auth-utils, or your own auth
 useTrackOnMount("pricing_viewed");
 useIdentify(
-  () => user.value?.id,
+  // undefined while you do not know yet, null when nobody is signed in.
+  () => (ready.value ? (user.value?.id ?? null) : undefined),
   () => ({ plan: user.value?.plan }),
   () => ({ externalIds: { stripe_customer: user.value?.stripeId } }),
 );
@@ -58,32 +59,42 @@ Route changes are pageviews automatically. `useMira`, `useIdentify`, `useTrackOn
 ```ts
 // server/api/checkout.post.ts
 export default defineEventHandler(async (event) => {
-  const { orderId, userId, totalCents, anonymousId } = await readBody(event);
+  const { cart, anonymousId } = await readBody(event);
+  const order = await createOrder(event, cart); // your own code: works out the price
+
+  // Who paid what comes from your own order. A request can say anything.
   useServerMira(event).revenue({
-    userId,
-    anonymousId,
-    amount: totalCents,
-    currency: "EUR",
-    entryId: `order:${orderId}`,
+    userId: order.userId,
+    anonymousId, // the browser's mira.anonymousId: joins the purchase to the visit
+    amount: order.totalCents,
+    currency: order.currency,
+    entryId: `order:${order.id}`,
+    eventId: await eventIdFor(`order:${order.id}:paid`),
   });
-  return { ok: true };
+  return { orderId: order.id };
 });
 ```
 
 `useServerMira(event)` returns the process-wide [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#readme)
 client; a Nitro plugin flushes it with `event.waitUntil` once the response is out, for requests
-that used it. `eventIdFor` and `MiraError` are auto-imported in server routes too.
+that used it. `eventIdFor` and `MiraError` are auto-imported in server routes too. When MIRA FIVE
+cannot be reached, events wait in memory and go later, as long as the process lives
+([Outages](https://github.com/mirafive/sdk-js/tree/main/packages/node#outages)).
 
 ### Erasing a person (GDPR Art. 17)
 
 ```ts
 // server/api/privacy.delete.ts
 export default defineEventHandler(async (event) => {
-  const { customerId } = await readBody(event);
-  const proof = await useServerMira(event).deletePerson(customerId); // { request_id, deleted, … }
+  // Only the person who is signed in (nuxt-auth-utils; answers 401 otherwise). With an id from the
+  // request, anybody could erase anybody.
+  const { user } = await requireUserSession(event);
+  const proof = await useServerMira(event).deletePerson(user.id); // { request_id, deleted, … }
   return { requestId: proof.request_id };
 });
 ```
+
+For a request that reaches you by email, call it from a page that only your admins can use.
 
 Erases the person with the same effect as the dashboard's People page: events, devices, traits,
 ids in other systems and touchpoints. Revenue stays in the totals, without the person. Unlike the
@@ -125,16 +136,19 @@ the rules that hold for every MIRA FIVE SDK. Every option and the full API are i
    it behind consent yourself. Call `useMira().consent({ analytics, marketing })` only for a
    banner the site built itself.
 5. **Identify:** in a component that knows the signed-in user, pass getters (auto-imported):
-   `useIdentify(() => user.value?.id, () => ({ plan: user.value?.plan }))`. It identifies on
-   sign-in and resets on sign-out. The id is the app's own user id, never an email; email, name
-   and phone go into the traits, which MIRA FIVE encrypts at rest.
+   `useIdentify(() => (ready.value ? (user.value?.id ?? null) : undefined), () => ({ plan:
+   user.value?.plan }))`. It identifies on sign-in and resets on sign-out. `undefined` means not
+   known yet; return `null` once the app knows that nobody is signed in, else a sign-out that
+   loads a new page keeps the old user. The id is the app's own user id, never an email; email,
+   name and phone go into the traits, which MIRA FIVE encrypts at rest.
 6. **Events:** `useMira().track("signup_started", { plan: "pro" })` for what a person does in the
    browser; `useTrackOnMount("pricing_viewed")` for a view. A result that must count exactly once
    (a sign-up, a lead, an order) is sent from the server, step 7. Which events count as
    conversions is set in MIRA FIVE, not in code.
 7. **Server:** `useServerMira(event)` in a Nitro route (`server/api/*.ts`); it sends after the
    response. `eventIdFor` and `MiraError` are auto-imported there too. Revenue comes only from
-   here: `useServerMira(event).revenue({ userId, anonymousId, amount: 1999, currency: "EUR",
+   here, with the amount and the user from the server's own order, never from the request:
+   `useServerMira(event).revenue({ userId, anonymousId, amount: 1999, currency: "EUR",
    entryId: "stripe:in_123", eventId: await eventIdFor("order:123:paid") })`.
 8. **Check:** `await useServerMira(event).checkConnection()` in a server route answers
    `{ key: "secret" }` or throws a `MiraError` that says what to fix; it sends no event. In the

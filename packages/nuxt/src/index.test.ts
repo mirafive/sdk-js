@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import mirafive, { type NuxtLike } from "./index";
+import mirafive, { type ModuleOptions, type NuxtLike } from "./index";
 
 type Handler = (...args: never[]) => unknown;
 
@@ -35,6 +35,18 @@ describe("@mirafive/nuxt", () => {
       debug: true,
     });
     expect(nuxt.options.runtimeConfig.mirafive).toEqual({ secretKey: "mira_sk_1" });
+  });
+
+  test("takes every option of the browser SDK that fits into runtime config", () => {
+    const options: ModuleOptions = {
+      consent: "auto",
+      autocapture: { signals: false },
+      debug: true,
+      handoffLinks: true,
+    };
+    const { nuxt } = fakeNuxt(options);
+    mirafive({}, nuxt);
+    expect(nuxt.options.runtimeConfig.public.mirafive).toMatchObject(options);
   });
 
   test("keeps runtime config the app set and writes empty keys for NUXT_ overrides", () => {

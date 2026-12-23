@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0 — 2026-12-23
+
+### Added
+
+- `handoffLinks` in the module options, as in `@mirafive/web`.
+- `useIdentify` takes `null` for nobody is signed in, also after a sign-out that loaded a new page
+  (`@mirafive/vue` 2.2.0).
+
+### Changed
+
+- Requires `@mirafive/node` 2.6.0, which keeps events in an outage, `@mirafive/vue` 2.2.0 and
+  `@mirafive/web` 2.8.0.
+- The README's checkout takes the amount and the user from the server's own order, and its erasure
+  route erases only the person who is signed in. The old examples trusted the request: if you copied
+  them, change your route.
+
 ## 2.2.1 — 2026-11-30
 
 ### Added

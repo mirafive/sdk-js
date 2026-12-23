@@ -25,16 +25,19 @@ the rules that hold for every MIRA FIVE SDK. Every option and the full API are i
    it behind consent yourself. Call `useMira().consent({ analytics, marketing })` only for a
    banner the site built itself.
 5. **Identify:** in a component that knows the signed-in user, pass getters (auto-imported):
-   `useIdentify(() => user.value?.id, () => ({ plan: user.value?.plan }))`. It identifies on
-   sign-in and resets on sign-out. The id is the app's own user id, never an email; email, name
-   and phone go into the traits, which MIRA FIVE encrypts at rest.
+   `useIdentify(() => (ready.value ? (user.value?.id ?? null) : undefined), () => ({ plan:
+   user.value?.plan }))`. It identifies on sign-in and resets on sign-out. `undefined` means not
+   known yet; return `null` once the app knows that nobody is signed in, else a sign-out that
+   loads a new page keeps the old user. The id is the app's own user id, never an email; email,
+   name and phone go into the traits, which MIRA FIVE encrypts at rest.
 6. **Events:** `useMira().track("signup_started", { plan: "pro" })` for what a person does in the
    browser; `useTrackOnMount("pricing_viewed")` for a view. A result that must count exactly once
    (a sign-up, a lead, an order) is sent from the server, step 7. Which events count as
    conversions is set in MIRA FIVE, not in code.
 7. **Server:** `useServerMira(event)` in a Nitro route (`server/api/*.ts`); it sends after the
    response. `eventIdFor` and `MiraError` are auto-imported there too. Revenue comes only from
-   here: `useServerMira(event).revenue({ userId, anonymousId, amount: 1999, currency: "EUR",
+   here, with the amount and the user from the server's own order, never from the request:
+   `useServerMira(event).revenue({ userId, anonymousId, amount: 1999, currency: "EUR",
    entryId: "stripe:in_123", eventId: await eventIdFor("order:123:paid") })`.
 8. **Check:** `await useServerMira(event).checkConnection()` in a server route answers
    `{ key: "secret" }` or throws a `MiraError` that says what to fix; it sends no event. In the
