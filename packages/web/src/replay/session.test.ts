@@ -131,6 +131,56 @@ describe("the server's decision", () => {
   });
 });
 
+describe("which tab a page records as", () => {
+  const TAB = "tabAAAAAAAA";
+  /** A page whose tab has a record of chunks 0 to 4, with or without the mark of an open document. */
+  function page(live: boolean) {
+    const fake = fakeHost();
+    fake.storage.setItem(
+      REPLAY_KEY,
+      JSON.stringify({ answer: answerOf(A), tab: TAB, seq: 5, at: Date.now() }),
+    );
+    if (live) fake.storage.setItem(LIVE_KEY, "1");
+    const opened = setup({ fake });
+    opened.session.consent(true);
+    return opened;
+  }
+
+  test("the next page of the tab (the page before left and took its mark) keeps the tab", () => {
+    const { fake, started } = page(false);
+    expect(started[0]!.tab).toBe(TAB);
+    expect(started[0]!.nextSeq()).toBe(5);
+    // This page holds the mark now.
+    expect(fake.storage.getItem(LIVE_KEY)).toBe("1");
+  });
+
+  test("a copy of a tab that is still open (duplicated, window.open) records as a new tab", () => {
+    // The browser copied the tab's sessionStorage with the open tab's mark in it. The decision stays,
+    // so the copy records from its first moment; the tab's id and numbers go.
+    const { fake, started } = page(true);
+    expect(started[0]!.answer.session_id).toBe(A);
+    expect(started[0]!.tab).not.toBe(TAB);
+    expect(isTabId(started[0]!.tab)).toBe(true);
+    expect(started[0]!.nextSeq()).toBe(0);
+    expect(fake.storage.getItem(LIVE_KEY)).toBe("1");
+  });
+
+  test("leaving the page takes the mark and leaves the record; coming back sets it again", () => {
+    const { fake, session, stored } = page(false);
+    fake.host.dispatchEvent(new Event("pagehide"));
+    expect(fake.storage.getItem(LIVE_KEY)).toBeNull();
+    expect(stored()?.tab).toBe(TAB);
+    session.shown(true);
+    expect(fake.storage.getItem(LIVE_KEY)).toBe("1");
+  });
+
+  test("hiding the page (another tab in front) keeps the mark, so a duplicate of it is a new tab", () => {
+    const { fake } = page(false);
+    fake.visibility("hidden");
+    expect(fake.storage.getItem(LIVE_KEY)).toBe("1");
+  });
+});
+
 describe("the next page of the tab", () => {
   test("records from its first moment and goes on with the chunk numbers", () => {
     const first = setup();
@@ -139,6 +189,7 @@ describe("the next page of the tab", () => {
     expect([first.started[0]!.nextSeq(), first.started[0]!.nextSeq()]).toEqual([0, 1]);
 
     // A new document of the same tab: the same sessionStorage, a new instance.
+    first.fake.host.dispatchEvent(new Event("pagehide"));
     const next = setup({ fake: first.fake });
     next.session.consent(true);
     expect(next.started).toHaveLength(1);
@@ -153,8 +204,7 @@ describe("the next page of the tab", () => {
     const tab = first.started[0]!.tab;
     expect(isTabId(tab)).toBe(true);
     first.started[0]!.nextSeq();
-    // The page is left: its mark goes (control.ts does this on pagehide).
-    first.fake.storage.removeItem(LIVE_KEY);
+    first.fake.host.dispatchEvent(new Event("pagehide"));
     const next = setup({ fake: first.fake });
     next.session.consent(true);
     expect(next.started[0]!.tab).toBe(tab);
@@ -183,7 +233,7 @@ describe("the next page of the tab", () => {
     const tab = first.started[0]!.tab;
     expect(first.started[0]!.nextSeq()).toBe(0);
     // Left into the cache; the next page of the tab records chunks 1 and 2.
-    first.fake.storage.removeItem(LIVE_KEY);
+    first.fake.host.dispatchEvent(new Event("pagehide"));
     const next = setup({ fake: first.fake });
     next.session.consent(true);
     expect([next.started[0]!.nextSeq(), next.started[0]!.nextSeq()]).toEqual([1, 2]);

@@ -20,40 +20,39 @@ export type ConsentFile = Readonly<Record<string, ConsentAdapter>>;
  * once the file is there. Until then the consent stays what it was, as while the banner's own
  * script loads; a file that cannot be loaded leaves it there, so nothing is stored.
  */
-export function lazyAdapter(
+export const lazyAdapter = (
   name: string,
   detect: (host: Host) => boolean,
   load: () => Promise<ConsentFile>,
-  fallback?: true,
-): ConsentAdapter {
-  return {
-    name,
-    fallback,
-    detect,
-    subscribe(host, emit) {
-      let stop: (() => void) | undefined;
-      let live = true;
-      load()
-        .then((file) => {
-          if (live) stop = file[name]?.subscribe(host, emit);
-        })
-        // A broken CMP or a missing file must never break the host page or the SDK.
-        .catch(() => {});
-      return () => {
-        live = false;
-        stop?.();
-      };
-    },
-  };
-}
+): ConsentAdapter => ({
+  name,
+  // Google Consent Mode is the one a real banner outranks.
+  fallback: detect === detectConsentMode,
+  detect,
+  subscribe(host, emit) {
+    let stop: (() => void) | undefined;
+    let live = true;
+    load()
+      .then((file) => {
+        if (live) stop = file[name]?.subscribe(host, emit);
+      })
+      // A broken CMP or a missing file must never break the host page or the SDK.
+      .catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
+  },
+});
 
 /** `defaultAdapters`, in the same order, each subscribing from the consent file. */
-export const lazyAdapters = (load: () => Promise<ConsentFile>): ConsentAdapter[] => [
-  lazyAdapter("usercentrics", detectUsercentrics, load),
-  lazyAdapter("cookiebot", detectCookiebot, load),
-  lazyAdapter("consentmanager", detectConsentmanager, load),
-  lazyAdapter("ccm19", detectCcm19, load),
-  lazyAdapter("borlabs", detectBorlabs, load),
-  lazyAdapter("tcf", detectTcf, load),
-  lazyAdapter("consent-mode", detectConsentMode, load, true),
-];
+export const lazyAdapters = (load: () => Promise<ConsentFile>): ConsentAdapter[] =>
+  Object.entries({
+    usercentrics: detectUsercentrics,
+    cookiebot: detectCookiebot,
+    consentmanager: detectConsentmanager,
+    ccm19: detectCcm19,
+    borlabs: detectBorlabs,
+    tcf: detectTcf,
+    "consent-mode": detectConsentMode,
+  }).map(([name, detect]) => lazyAdapter(name, detect, load));

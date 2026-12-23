@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.8.0 — 2026-12-23
+
+### Added
+
+- `identify(null)`: nobody is signed in. It forgets a person whom an earlier page named, so a sign-out
+  that loads a new page counts too, and changes nothing for a visitor who never signed in. On the
+  script tag, `mira("identify", null)`.
+- `track(name, properties, { eventId })`: the same id as your server's event about the same fact, so
+  it counts once. `eventIdFor` makes one.
+- The script tag has `window.mira.anonymousId` and `window.mira.status`, as the README said all along.
+- The files the script tag loads carry its `nonce`, so a content security policy with nonces no longer
+  keeps out the consent banners' code.
+
+### Changed
+
+- Another person signing in on the same page (`identify` with another id) starts a new anonymous id.
+- The site's open tabs follow each other: a sign-in, a sign-out and a "no" in one of them count in all.
+- A page that only replaces the query of its own address (a search field, campaign tags cleaned away)
+  is still the same page view. A page that comes back from the browser's back-forward cache is a new
+  one.
+- A batch holds at most 60 kB, so it always fits a beacon and the ingest's limit.
+- The traits of a person who signs out leave the device at once, also while events still wait.
+- `debug` also shows which events the server refused, and lists of objects that were left out.
+- Requires `@mirafive/protocol` 2.9.0.
+
+### Fixed
+
+- The first pageview waited up to a second for the consent banner and was lost when the visitor left
+  before. When the address changed meanwhile (a redirect, tags removed), it lost its campaign tags and
+  click ids. Address, referrer, title and time are now taken at the start; only the sending waits, and
+  no longer than the page is there.
+- Events sent by beacon counted as delivered although the browser takes a beacon offline too. They are
+  now sent once more, on the page when it is shown again or, with consent, by the next page. The
+  server counts each once.
+- A Consent Mode `default` for some regions was read as the answer for everybody, so a visitor in
+  Germany could count as having agreed. It now leaves the question open until an `update`. A
+  `default` that comes after an `update` no longer overrides it.
+- A "no" at the start of a visit left the ids of an earlier visit on the device.
+- `group` traits given before consent were never sent.
+- An event too large for a beacon held back all events behind it.
+- A queued call that throws, or one bad event, no longer stops the SDK for the whole page.
+- `destroy()` left `fetch` and `XMLHttpRequest` wrapped by the behavior signals.
+
 ## 2.7.0
 
 ### Added

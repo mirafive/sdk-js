@@ -45,9 +45,6 @@ export function fromChoice(choice: ConsentChoice): ConsentStatus {
   return { analytics: state(choice.analytics), marketing: state(choice.marketing) };
 }
 
-export const sameStatus = (a: ConsentStatus, b: ConsentStatus) =>
-  a.analytics === b.analytics && a.marketing === b.marketing;
-
 /** The service name customers give MIRA inside their CMP (docs/consent.md, Listing). */
 export const MIRA_SERVICE = /mira\s*five/i;
 

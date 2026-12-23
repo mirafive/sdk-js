@@ -5,7 +5,7 @@
  *
  * A recording is one stream per tab: the server gives two tabs of one visit the same session, so
  * each tab names itself (`tab`, a random id kept in the tab's record) and numbers its chunks from
- * 0. A tab whose record was copied from another live tab (`control.ts`, `LIVE_KEY`) gets a new id.
+ * 0. A tab whose record was copied from another live tab (`LIVE_KEY`) gets a new id.
  */
 import { field, isRecord } from "../field";
 import { isTabId, readReplayAnswer, REPLAY_LIMITS, type ReplayAnswer } from "@mirafive/protocol";
@@ -29,6 +29,14 @@ export function newTabId(): string {
   return btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_");
+}
+
+/** A record copied from a tab still open: the decision stays, the tab's id and chunk numbers go. */
+function dropTab(store: Storage): void {
+  const value: unknown = JSON.parse(store.getItem(REPLAY_KEY) ?? "null");
+  if (!isRecord(value)) return;
+  const { tab: _tab, ...rest } = value;
+  store.setItem(REPLAY_KEY, JSON.stringify({ ...rest, seq: 0 }));
 }
 
 /** The record as stored, or `undefined` when it is missing, malformed or older than a decision lives. */
@@ -148,6 +156,7 @@ export function replaySession(environment: ReplayEnvironment, start: StartRecord
       store.setItem(REPLAY_KEY, JSON.stringify(entry));
       store.setItem(LIVE_KEY, "1");
     });
+  const unmark = () => storage((store) => store.removeItem(LIVE_KEY));
   /**
    * The next number the tab's record holds for this stream, or 0: an earlier page of the tab, back
    * from the back-forward cache, goes on after what the pages in between sent.
@@ -240,6 +249,12 @@ export function replaySession(environment: ReplayEnvironment, start: StartRecord
       if (next === granted) return;
       granted = next;
       if (granted) {
+        storage((store) => {
+          if (store.getItem(LIVE_KEY) !== null) dropTab(store);
+        });
+        // The mark goes when the page is left, also into the back-forward cache. The same listener
+        // again adds nothing.
+        host.addEventListener("pagehide", unmark);
         const stored =
           entry ??
           readEntry(

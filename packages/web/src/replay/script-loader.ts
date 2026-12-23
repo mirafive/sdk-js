@@ -1,4 +1,4 @@
-import { siblingLoader, siblingSlot, siblingUrl } from "../sibling";
+import { siblingLoader, siblingSlot, siblingUrl, type Tag } from "../sibling";
 import { VERSION } from "../version";
 import type { CreateReplay, RecorderLoader } from "./control";
 
@@ -14,5 +14,5 @@ export const recorderUrl = (scriptSrc: string, version: string = VERSION) =>
   siblingUrl(scriptSrc, "recorder", version);
 
 /** Loads the recorder as a script beside this one, checked by its integrity hash, once. */
-export const scriptLoader = (scriptSrc: string | undefined, document: Document): RecorderLoader =>
-  siblingLoader<CreateReplay>(scriptSrc, document, "recorder");
+export const scriptLoader = (tag: Tag, document: Document): RecorderLoader =>
+  siblingLoader<CreateReplay>(tag, document, "recorder");

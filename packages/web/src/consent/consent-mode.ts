@@ -13,12 +13,15 @@ import type { ConsentAdapter, ConsentStatus, Host } from "./types";
  *
  * Mapping: `analytics_storage` → analytics; `ad_storage` and `ad_user_data` (both granted) →
  * marketing. A purpose that only has a `default` of `denied` reads as `unknown`: the default is
- * the site's state before the person answered, not an answer.
+ * the site's state before the person answered, not an answer. So does one with a default for some
+ * regions (`region: ["DE", "AT"]`): which one is this visitor's depends on where they are, and the
+ * page does not know it. An `update` is the answer, and no default takes it back.
  */
 type Signal = "granted" | "denied";
 interface Seen {
   value: Signal;
   updated: boolean;
+  regional: boolean;
 }
 
 /** `gtag('consent', 'default' | 'update', {...})`, as it lies in the layer. */
@@ -37,21 +40,24 @@ export function fromDataLayer(entries: ArrayLike<unknown>): ConsentStatus | unde
   let found = false;
   for (const entry of Array.from(entries)) {
     if (!isCommand(entry)) continue;
-    const kind = entry[1];
+    const updated = entry[1] === "update";
     const values = entry[2];
     if (!isRecord(values)) continue;
     found = true;
     for (const [key, value] of Object.entries(values)) {
-      if (value === "granted" || value === "denied") {
-        seen[key] = { value, updated: kind === "update" || seen[key]?.updated === true };
-      }
+      const before = seen[key];
+      if ((value !== "granted" && value !== "denied") || (before?.updated && !updated)) continue;
+      const regional = !updated && (before?.regional === true || values.region !== undefined);
+      seen[key] = { value, updated, regional };
     }
   }
   if (!found) return undefined;
 
   const read = (...keys: string[]): ConsentState => {
     const signals = keys.map((key) => seen[key]);
-    if (signals.every((signal) => signal?.value === "granted")) return "granted";
+    if (signals.every((signal) => signal?.value === "granted" && !signal.regional)) {
+      return "granted";
+    }
     // A denial counts only once the person (or the CMP for them) updated it.
     return signals.some((signal) => signal?.value === "denied" && signal.updated)
       ? "denied"

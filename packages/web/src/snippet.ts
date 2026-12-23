@@ -25,7 +25,7 @@
  *
  * What only some pages need is a file of its own beside this one, of the same release, cached for a
  * year and loaded only on a page that needs it: the CMP adapters' subscriptions once a banner is
- * detected, Shopify mode's parts for `data-consent="shopify"`, the recorder for a recorded session,
+ * detected, Shopify mode for `data-consent="shopify"`, the recorder for a recorded session,
  * the signals detector for a project that detects them and the visitor id handoff for a page that
  * embeds Calendly, Cal.com, Typeform or Tally.
  */
@@ -33,11 +33,11 @@ import { watchNavigation } from "./autocapture";
 import { watchEngagement, watchInteractions } from "./behavior";
 import { lazyAdapters, type ConsentFile } from "./consent/lazy";
 import type { ConsentChoice, Host } from "./consent/types";
-import { createCore, type Mira, type MiraOptions, type ShopifyParts } from "./core";
+import { createCore, type Mira, type MiraOptions, type ShopifyMode } from "./core";
 import { type CreateHandoff, handoffControl } from "./handoff/control";
 import { replayControl } from "./replay/control";
 import { scriptLoader } from "./replay/script-loader";
-import { siblingLoader } from "./sibling";
+import { siblingLoader, type Tag } from "./sibling";
 import { type CreateSignals, signalsControl } from "./signals/control";
 
 type Command =
@@ -76,13 +76,12 @@ function optionsFromScript(script: HTMLScriptElement | null): MiraOptions | unde
     autocapture:
       data.autocapture === "false"
         ? false
-        : {
-            spa: data.spa !== "false",
-            engagement: data.engagement !== "false",
-            outbound: data.outbound !== "false",
-            downloads: data.downloads !== "false",
-            forms: data.forms !== "false",
-          },
+        : Object.fromEntries(
+            ["spa", "engagement", "outbound", "downloads", "forms"].map((part) => [
+              part,
+              data[part] !== "false",
+            ]),
+          ),
     debug: data.debug === "true",
     handoffLinks: data.handoffLinks === "true",
   };
@@ -96,14 +95,14 @@ function boot() {
   const stubQueue = Array.from((host.mira as Stub | undefined)?.q ?? []);
   // Only while this script runs for the first time does the page say where it came from.
   const script = document.currentScript as HTMLScriptElement | null;
-  const src = script?.src;
+  const tag: Tag = { src: script?.src, nonce: script?.nonce };
   // The files of this release beside this script, each loaded the first time it is needed.
   const instance: Mira = createCore(undefined, window as unknown as Host, {
-    replay: replayControl(scriptLoader(src, document)),
-    signals: signalsControl(siblingLoader<CreateSignals>(src, document, "signals")),
-    handoff: handoffControl(siblingLoader<CreateHandoff>(src, document, "handoff")),
-    adapters: lazyAdapters(siblingLoader<ConsentFile>(src, document, "consent")),
-    shopify: siblingLoader<ShopifyParts>(src, document, "shopify"),
+    replay: replayControl(scriptLoader(tag, document)),
+    signals: signalsControl(siblingLoader<CreateSignals>(tag, document, "signals")),
+    handoff: handoffControl(siblingLoader<CreateHandoff>(tag, document, "handoff")),
+    adapters: lazyAdapters(siblingLoader<ConsentFile>(tag, document, "consent")),
+    shopify: siblingLoader<ShopifyMode>(tag, document, "shopify"),
     capture: {
       engagement: watchEngagement,
       interactions: watchInteractions,
@@ -111,23 +110,24 @@ function boot() {
     },
   });
 
-  const run = (command: Command, args: unknown[]): unknown => {
+  const mira = (command: Command, ...args: unknown[]): unknown => {
     const call = instance[command] as ((...values: unknown[]) => unknown) | undefined;
-    if (typeof call !== "function") return undefined;
-    return call(...args);
+    return typeof call === "function" ? call(...args) : undefined;
   };
-
-  const mira = Object.assign((command: Command, ...args: unknown[]) => run(command, args), {
-    loaded: true,
+  // What a page reads rather than calls, such as the visitor's id for its order; `undefined` on the
+  // stub, before this script has loaded.
+  host.mira = Object.defineProperties(mira, {
+    loaded: { value: true },
+    anonymousId: { get: () => instance.anonymousId },
+    status: { get: () => instance.status },
   });
-  host.mira = mira;
 
   // Calls made before the script loaded, in order. `consent` and `init` from the stub queue still
   // win over the script attributes, because the instance applies them when it starts.
   let queuedInit: unknown;
   for (const entry of stubQueue) {
     const [command, ...args] = Array.from(entry);
-    if (command !== "init") run(command as Command, args);
+    if (command !== "init") mira(command as Command, ...args);
     else if (!queuedInit) queuedInit = args[0];
   }
   const options = (queuedInit as MiraOptions | undefined) ?? optionsFromScript(script);

@@ -356,8 +356,7 @@ export const createSignals: CreateSignals = (environment: SignalsEnvironment) =>
       }),
       options,
     );
-    const unwatch = watchNavigation(host, navigated);
-    signal?.addEventListener("abort", unwatch);
+    watchNavigation(host, navigated, signal);
     // The SDK's own requests go through the `fetch` it bound before this file loaded: they never
     // pass the patch, so nothing here needs to tell them apart.
     watchProblems(
@@ -371,6 +370,7 @@ export const createSignals: CreateSignals = (environment: SignalsEnvironment) =>
       () => {
         requests += 1;
       },
+      signal,
     );
   };
 

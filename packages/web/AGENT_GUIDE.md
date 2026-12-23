@@ -29,9 +29,11 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
    (tag: `mira("consent", { analytics: true, marketing: false })`) only for a banner the site
    built itself. On a Shopify storefront the tag takes `data-consent="shopify"`.
 5. **Identify:** after sign-in `mira.identify("user_42", { plan: "pro" })` (tag:
-   `mira("identify", "user_42", { plan: "pro" })`), and `mira.reset()` on sign-out. The id is the
-   site's own user id, never an email; email, name and phone go into the traits, which MIRA FIVE
-   encrypts at rest.
+   `mira("identify", "user_42", { plan: "pro" })`), and `mira.reset()` on sign-out. Where a
+   sign-out loads a new page, call `mira.identify(null)` (tag: `mira("identify", null)`) on every
+   page on which nobody is signed in, else the next person on the device counts as the one before;
+   call neither while the session still loads. The id is the site's own user id, never an email;
+   email, name and phone go into the traits, which MIRA FIVE encrypts at rest.
 6. **Events:** `mira.track("signup_started", { plan: "pro" })` (tag:
    `mira("track", "signup_started", { plan: "pro" })`) for what a person does in the browser;
    names starting with `$` are reserved. A result that must count exactly once (a sign-up, a lead,
@@ -39,8 +41,9 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
    FIVE, not in code.
 7. **Server:** this package never sends revenue, and a public key cannot create it. Revenue and
    server events come from the backend with `@mirafive/node` (read its `AGENT_GUIDE.md`) or a
-   framework package's server entry. Send `mira.anonymousId` to the backend with the request that
-   creates the order; it is `undefined` without analytics consent, and the event then still counts.
+   framework package's server entry. Send `mira.anonymousId` (tag: `window.mira.anonymousId`, for
+   example in a hidden form field) to the backend with the request that creates the order; it is
+   `undefined` without analytics consent, and the event then still counts.
 8. **Check:** `createMira({ key, debug: true })` (tag: `data-debug="true"`) logs what was dropped
    and why. In the browser's network tab every batch is a `POST` to `/v1/batch`, answered with
    status 202. MIRA FIVE then shows the source receiving: Sources in the dashboard, or
@@ -51,11 +54,15 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
 - **Money** is sent only from the server: integer minor units plus an ISO 4217 currency
   (`amount: 1999, currency: "EUR"` is 19.99 EUR), never floats.
 - **Count once:** give money an `entryId` from the payment provider (`stripe:in_123`), so the
-  Stripe connector and retries do not double it. Give business events a stable id:
-  `eventId: await eventIdFor("order:123:paid")`. The same key gives the same id in every SDK.
+  Stripe connector and retries do not double it. Give business events a stable id, on the server
+  `eventId: await eventIdFor("order:123:paid")`, in the browser
+  `mira.track("signup", {}, { eventId: await eventIdFor("signup:42") })`. The same key gives the
+  same id in every SDK.
 - **Personal data** never goes into event names or properties.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
   own. Do not `await` or `try` them.
+- **Content Security Policy:** put the site's nonce on both tags of the script tag; the SDK passes it
+  on to the files it loads.
 - **One client:** create it once per page, in one module, and import it; `createMira` outside a
   browser returns a client that does nothing, so server rendering needs no guard.
 - **Booking and form tools:** the SDK puts the visitor id into embedded Calendly, Cal.com,

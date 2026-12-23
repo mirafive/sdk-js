@@ -78,7 +78,7 @@ describe("engagement", () => {
     setVisibility(fake, "hidden");
     await mira.flush();
 
-    const events = [...fake.events(), ...beaconed(fake)];
+    const events = fake.received();
     const [landing, pricing] = named(events, "$pageview");
     expect(landing?.event_id).not.toBe(pricing?.event_id);
     expect(named(events, "$engagement").map((event) => event.page_event_id)).toEqual([
@@ -160,7 +160,7 @@ describe("engagement", () => {
     time.advance(1_500);
     setVisibility(fake, "hidden");
 
-    const engagements = named(beaconed(fake), "$engagement");
+    const engagements = named(fake.received(), "$engagement");
     expect(engagements.map((event) => event.properties)).toEqual([
       { engaged_ms: 2_000, scroll_depth: 25 },
       { engaged_ms: 1_500, scroll_depth: 25 },

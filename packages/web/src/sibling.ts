@@ -25,23 +25,21 @@ export function siblingUrl(
   name: string,
   version: string = VERSION,
 ): string | undefined {
-  try {
-    const url = new URL(scriptSrc);
-    url.pathname = url.pathname.replace(/(?:v\d+\/)?[^/]*$/, `mira-${name}@${version}.js`);
-    url.search = "";
-    url.hash = "";
-    return url.href;
-  } catch {
-    return undefined;
-  }
+  const [file = ""] = scriptSrc.split(/[?#]/);
+  if (!file.includes("://")) return undefined;
+  return file.replace(/(?:v\d+\/)?[^/]*$/, `mira-${name}@${version}.js`);
 }
 
+/** What the running script says about itself: where it came from, and its nonce under a strict CSP. */
+export type Tag = Partial<Pick<HTMLScriptElement, "src" | "nonce">>;
+
 /**
- * Loads a sibling as a script beside this one, checked by its integrity hash, once. Its errors
- * carry no text: the base script stays small, and the caller says what failed.
+ * Loads a sibling as a script beside this one, checked by its integrity hash, once. It carries this
+ * script's nonce: a content security policy that names one blocks every script without it. Its
+ * errors carry no text: the base script stays small, and the caller says what failed.
  */
 export function siblingLoader<T>(
-  scriptSrc: string | undefined,
+  { src, nonce }: Tag,
   document: Document,
   name: string,
   integrity: string | undefined = INTEGRITY[name],
@@ -49,11 +47,12 @@ export function siblingLoader<T>(
   let loading: Promise<T> | undefined;
   return () =>
     (loading ??= new Promise<T>((resolve, reject) => {
-      const url = scriptSrc && siblingUrl(scriptSrc, name);
+      const url = src && siblingUrl(src, name);
       if (!url) return reject();
       const script = document.createElement("script");
       script.src = url;
       script.crossOrigin = "anonymous";
+      if (nonce) script.nonce = nonce;
       if (typeof integrity === "string") script.integrity = integrity;
       script.addEventListener("load", () => {
         const create = (globalThis as Record<symbol, T | undefined>)[siblingSlot(name, VERSION)];

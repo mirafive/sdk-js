@@ -117,12 +117,14 @@ type Window = typeof globalThis & { XMLHttpRequest?: typeof XMLHttpRequest };
 /**
  * Listens for problems and for every request the page starts (a dead click's "no request"). Patches
  * `fetch` and `XMLHttpRequest` as a side branch: the page gets the original promise and request,
- * rejections included, and the patch is removed only if nobody patched them again after it.
+ * rejections included. When `signal` ends it, the patch is removed, unless another script patched
+ * them again after it: its chain would break.
  */
 export function watchProblems(
   win: Window,
   report: (problem: Problem) => void,
   started: () => void,
+  signal?: AbortSignal,
 ): void {
   const base = () => win.location?.href ?? "";
   const guard = (action: () => void) => {
@@ -151,13 +153,13 @@ export function watchProblems(
           ),
         ),
       )) as EventListener,
-    { passive: true },
+    { passive: true, signal },
   );
   win.addEventListener(
     "unhandledrejection",
     ((event: PromiseRejectionEvent) =>
       guard(() => emit(rejectionOf(event.reason)))) as EventListener,
-    { passive: true },
+    { passive: true, signal },
   );
 
   const finished = (method: string, url: string, status: number) =>
@@ -165,7 +167,7 @@ export function watchProblems(
 
   const originalFetch = win.fetch;
   if (typeof originalFetch === "function") {
-    win.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    const patched = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
       const promise = originalFetch.call(this ?? win, input, init);
       guard(() => {
         const url =
@@ -185,6 +187,10 @@ export function watchProblems(
       });
       return promise;
     } as typeof fetch;
+    win.fetch = patched;
+    signal?.addEventListener("abort", () => {
+      if (win.fetch === patched) win.fetch = originalFetch;
+    });
   }
 
   const proto = win.XMLHttpRequest?.prototype;
@@ -193,11 +199,14 @@ export function watchProblems(
     // oxlint-disable-next-line typescript/unbound-method
     const { open, send } = proto;
     const calls = new WeakMap<XMLHttpRequest, { method: string; url: string }>();
-    proto.open = function (this: XMLHttpRequest, ...args: unknown[]) {
+    const patchedOpen = function (this: XMLHttpRequest, ...args: unknown[]) {
       guard(() => calls.set(this, { method: String(args[0]), url: String(args[1]) }));
       return Reflect.apply(open, this, args) as void;
     } as typeof open;
-    proto.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
+    const patchedSend = function (
+      this: XMLHttpRequest,
+      body?: Document | XMLHttpRequestBodyInit | null,
+    ) {
       guard(() => {
         const call = calls.get(this);
         if (!call) return;
@@ -209,5 +218,11 @@ export function watchProblems(
       });
       return send.call(this, body);
     };
+    proto.open = patchedOpen;
+    proto.send = patchedSend;
+    signal?.addEventListener("abort", () => {
+      if (proto.open === patchedOpen) proto.open = open;
+      if (proto.send === patchedSend) proto.send = send;
+    });
   }
 }

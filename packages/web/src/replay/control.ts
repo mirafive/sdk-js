@@ -5,7 +5,7 @@
  * (`session.ts`). When consent is withdrawn it stops the recorder, clears the tab's record and
  * asks the server to delete the session's recording, also when the recorder has not loaded yet.
  */
-import { field, isRecord } from "../field";
+import { field } from "../field";
 import type { ConsentState } from "@mirafive/protocol";
 
 import type { Host } from "../consent/types";
@@ -19,21 +19,12 @@ export const REPLAY_KEY = "mira_replay";
 /**
  * In `sessionStorage` while a document of the tab records, removed on `pagehide`. A browser copies
  * a tab's `sessionStorage` into a tab made from it (duplicating a tab, `window.open` and links that
- * keep the opener), so a page that finds the mark at its start was copied from a tab still open:
- * it keeps the decision but drops the tab's id and numbers (`dropTab`), and records as a tab of
- * its own. The next page of the same tab finds no mark: the page before removed it when it left.
- * A mark left behind (a crash) only makes the next page a new tab, never two tabs one.
+ * keep the opener), so a recorder that finds the mark at its start was copied from a tab still
+ * open: it keeps the decision but drops the tab's id and numbers, and records as a tab of its own
+ * (`session.ts`). The next page of the same tab finds no mark: the page before removed it when it
+ * left. A mark left behind (a crash) only makes the next page a new tab, never two tabs one.
  */
 export const LIVE_KEY = "mira_replay_live";
-
-/** A copied record: the decision stays, the tab's id and chunk numbers go. */
-export function dropTab(store: Storage): void {
-  const raw = store.getItem(REPLAY_KEY);
-  const value: unknown = JSON.parse(raw ?? "null");
-  if (!isRecord(value)) return;
-  const { tab: _tab, ...rest } = value;
-  store.setItem(REPLAY_KEY, JSON.stringify({ ...rest, seq: 0 }));
-}
 
 /** What recording needs from the page's SDK instance. */
 export interface ReplayEnvironment {
@@ -108,26 +99,20 @@ export const replayControl =
 
     const forget = () => {
       try {
-        host.sessionStorage.removeItem(REPLAY_KEY);
-        host.sessionStorage.removeItem(LIVE_KEY);
+        for (const key of [REPLAY_KEY, LIVE_KEY]) host.sessionStorage.removeItem(key);
       } catch {
-        // Nothing to remove.
-      }
-    };
-    /** The tab's mark goes when the page is left (also into the back-forward cache). */
-    let watching = false;
-    const leave = () => {
-      try {
-        host.sessionStorage.removeItem(LIVE_KEY);
-      } catch {
-        // No storage, no mark.
+        // No storage, nothing to remove.
       }
     };
 
     const withdraw = (id: string, again = true) => {
-      const url = `${environment.ingest}/v1/replay/withdraw?key=${encodeURIComponent(environment.key)}&session=${encodeURIComponent(id)}`;
+      const query = new URLSearchParams({ key: environment.key, session: id });
       environment
-        .fetch(url, { method: "POST", keepalive: true, credentials: "omit" })
+        .fetch(`${environment.ingest}/v1/replay/withdraw?${query}`, {
+          method: "POST",
+          keepalive: true,
+          credentials: "omit",
+        })
         .then((response) => response.status === 429 || response.status === 503)
         .catch(() => true)
         .then((repeat) => {
@@ -147,25 +132,19 @@ export const replayControl =
         void start();
       },
       consent(next) {
-        if (next === granted) return;
+        if (next === granted) {
+          // A "no" on a page that never had a "yes": the tab's record of an earlier one goes.
+          if (!next) forget();
+          return;
+        }
         granted = next;
         if (next) {
           if (full) return full.consent(true);
           try {
-            const store = host.sessionStorage;
-            const stored = JSON.parse(store.getItem(REPLAY_KEY) ?? "null");
+            const stored = JSON.parse(host.sessionStorage.getItem(REPLAY_KEY) ?? "null");
             session = idOf(stored?.answer?.session_id);
-            if (session) {
-              // Copied from a tab still open: a tab of its own. Then this page holds the mark.
-              if (store.getItem(LIVE_KEY) !== null) dropTab(store);
-              store.setItem(LIVE_KEY, "1");
-            }
           } catch {
             // No storage, no record.
-          }
-          if (!watching) {
-            watching = true;
-            host.addEventListener("pagehide", leave);
           }
           if (session) void start();
           return;
@@ -192,17 +171,6 @@ export const replayControl =
       },
       hide: () => full?.hide(),
       stop: () => full?.stop(),
-      shown(persisted) {
-        if (!persisted || !granted) return;
-        if (full) return full.shown(true);
-        // Back from the back-forward cache before the recorder was there: the mark again.
-        if (session) {
-          try {
-            host.sessionStorage.setItem(LIVE_KEY, "1");
-          } catch {
-            // No storage, no mark.
-          }
-        }
-      },
+      shown: (persisted) => full?.shown(persisted),
     };
   };

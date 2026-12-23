@@ -21,6 +21,7 @@ export {
   type LocationInput,
   type Mira,
   type MiraOptions,
+  type TrackOptions,
 } from "./mira";
 export {
   autoConsent,

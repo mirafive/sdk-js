@@ -69,8 +69,15 @@ mira("setLocation", null); // forget it
 mira("consent", { analytics: true, marketing: false }); // custom banners
 mira("consent", "auto"); // follow the CMP again
 mira("reset"); // on logout
+mira("identify", null); // nobody is signed in: also after a logout that loaded a new page
 mira("flush"); // send now
 ```
+
+Once the script has loaded, `window.mira.anonymousId` is the visitor's id (`undefined` without
+analytics consent) and `window.mira.status` the consent the SDK works with.
+
+**Content Security Policy:** put your nonce on both tags. The SDK passes it on to the
+[files it loads](#script-files). `connect-src` needs the ingest origin.
 
 ### npm
 
@@ -100,7 +107,7 @@ mira.track("signup_started", { plan: "pro" });
 await mira.flush();
 ```
 
-To keep the bundle smaller, pass only the CMP adapters you need:
+To follow only the banners you name, pass their adapters:
 `createMira({ key, adapters: [cookiebot] })` (`import { cookiebot } from "@mirafive/web"`).
 
 ### Typed events
@@ -117,6 +124,24 @@ export const mira = createMira<Events>({ key: "mira_pk_…" });
 mira.track("signup_started", { plan: "pro" }); // ✓
 mira.track("signup_started", { plan: "gold" }); // type error
 ```
+
+### Signing in and out
+
+`identify` says who is signed in, `reset` that they signed out: it forgets the person and starts a
+new anonymous id, so the next person on a shared device is somebody else. `identify(null)` says that
+nobody is signed in. It forgets a person whom an earlier page named, so it also covers a sign-out
+that loads a new page, and it changes nothing for a visitor who never signed in. A site that renders
+its pages on the server can say one or the other on every page:
+
+```html
+<script>
+  mira("identify", "user_42", { plan: "pro" }); // somebody is signed in
+  mira("identify", null); // or nobody is
+</script>
+```
+
+Say neither while your app still loads its session. Another person signing in starts a new anonymous
+id too, and the site's other open tabs follow each of these.
 
 ### "How did you hear about us?"
 
@@ -141,7 +166,8 @@ mira.survey({ source: "podcast", externalRef: "shop:order-1001" });
 ### Joining server events to the visit
 
 Server events (a paid invoice, a confirmed order) belong to the visitor who caused them. Send the
-browser's anonymous id along, and set it as `anonymousId` on the server event:
+browser's anonymous id along, and set it as `anonymousId` on the server event. Everything else about
+an order, its amount above all, comes from your server and never from the request.
 
 ```ts
 await fetch("/api/checkout", {
@@ -150,8 +176,32 @@ await fetch("/api/checkout", {
 });
 ```
 
-`mira.anonymousId` is `undefined` without analytics consent; the event then counts without being
-linked to the visit.
+With the script tag it is `window.mira.anonymousId`, for example in a hidden field of a form:
+
+```html
+<form id="checkout" method="post" action="/checkout">
+  <input type="hidden" name="mira_id" />
+</form>
+<script>
+  document.getElementById("checkout").addEventListener("submit", (event) => {
+    event.target.elements.mira_id.value = window.mira?.anonymousId ?? "";
+  });
+</script>
+```
+
+It is `undefined` without analytics consent; the event then counts without being linked to the
+visit.
+
+### One fact, reported twice
+
+When the browser and your server both report a fact, give both events the same id, and it counts
+once. `eventIdFor` makes one from your own key, the same in every MIRA FIVE SDK:
+
+```ts
+import { eventIdFor } from "@mirafive/web";
+
+mira.track("signup", { plan: "pro" }, { eventId: await eventIdFor("signup:user_42") });
+```
 
 ### Booking and form tools
 
@@ -183,40 +233,43 @@ with npm, `createMira` imports it as a chunk of its own.
 
 ## API
 
-| Member                                                                     | What it does                                                                                                                                                                                    |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMira<Events>(options?)`                                             | Creates the client. Without options, call `init(options)` later; calls before that are kept.                                                                                                    |
-| `track(name, properties?)`                                                 | A custom event. Names starting with `$` are reserved.                                                                                                                                           |
-| `page(properties?)`                                                        | A manual pageview, for example `{ status: 404 }`.                                                                                                                                               |
-| `identify(userId, traits?, { externalIds }?)`                              | Who the user is. Traits like `email` are encrypted at rest. `externalIds` (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`) link connector money to the user. |
-| `group(groupId, traits?)`                                                  | The company or account (B2B).                                                                                                                                                                   |
-| `survey({ source \| channel, answer?, medium?, campaign?, externalRef? })` | A survey answer as a touchpoint.                                                                                                                                                                |
-| `consent("auto" \| "shopify" \| { analytics, marketing })`                 | Follow the CMP (`"shopify"`: Shopify's consent, see Shopify), or set the state from a custom banner.                                                                                            |
-| `setLocation({ latitude, longitude } \| null)`                             | A location the site already has, rounded to about 1 km, only with consent.                                                                                                                      |
-| `reset()`                                                                  | On logout: forgets the user and starts a new anonymous id.                                                                                                                                      |
-| `flush()`                                                                  | Sends now. Resolves when done; never rejects.                                                                                                                                                   |
-| `destroy()`                                                                | Ends the client when your app unmounts it: sends what waits, removes its listeners, timers, banner subscription and history patch, stops a recording. Later calls are ignored.                  |
-| `status`                                                                   | The consent the SDK works with (`{ analytics, marketing }`).                                                                                                                                    |
-| `anonymousId`                                                              | The visitor's id with analytics consent, else `undefined`.                                                                                                                                      |
-| `createNoopMira()`                                                         | A client that does nothing, for tests and server rendering. `createMira` returns one outside a browser.                                                                                         |
-| `eventIdFor(key)`                                                          | A stable event id from your own key (`order:123:paid`).                                                                                                                                         |
+| Member                                                                     | What it does                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMira<Events>(options?)`                                             | Creates the client. Without options, call `init(options)` later; calls before that are kept.                                                                                                                                                                                 |
+| `track(name, properties?, { eventId }?)`                                   | A custom event. Names starting with `$` are reserved. `eventId`: a UUID, when your server reports the same fact.                                                                                                                                                             |
+| `page(properties?)`                                                        | A manual pageview, for example `{ status: 404 }`.                                                                                                                                                                                                                            |
+| `identify(userId \| null, traits?, { externalIds }?)`                      | Who the user is, `null` when nobody is signed in ([Signing in and out](#signing-in-and-out)). Traits like `email` are encrypted at rest. `externalIds` (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`) link connector money to the user. |
+| `group(groupId, traits?)`                                                  | The company or account (B2B).                                                                                                                                                                                                                                                |
+| `survey({ source \| channel, answer?, medium?, campaign?, externalRef? })` | A survey answer as a touchpoint.                                                                                                                                                                                                                                             |
+| `consent("auto" \| "shopify" \| { analytics, marketing })`                 | Follow the CMP (`"shopify"`: Shopify's consent, see Shopify), or set the state from a custom banner.                                                                                                                                                                         |
+| `setLocation({ latitude, longitude } \| null)`                             | A location the site already has, rounded to about 1 km, only with consent.                                                                                                                                                                                                   |
+| `reset()`                                                                  | On logout: forgets the user and starts a new anonymous id.                                                                                                                                                                                                                   |
+| `flush()`                                                                  | Sends now. Resolves when done; never rejects.                                                                                                                                                                                                                                |
+| `destroy()`                                                                | Ends the client when your app unmounts it: sends what waits, removes its listeners, timers, banner subscription and history patch, stops a recording. Later calls are ignored.                                                                                               |
+| `status`                                                                   | The consent the SDK works with (`{ analytics, marketing }`).                                                                                                                                                                                                                 |
+| `anonymousId`                                                              | The visitor's id with analytics consent, else `undefined`.                                                                                                                                                                                                                   |
+| `createNoopMira()`                                                         | A client that does nothing, for tests and server rendering. `createMira` returns one outside a browser.                                                                                                                                                                      |
+| `eventIdFor(key)`                                                          | A stable event id from your own key (`order:123:paid`).                                                                                                                                                                                                                      |
 
 `createMira` refuses a secret key (`mira_sk_…`): it logs an error, even without `debug`, and
 sends nothing.
 
 ## Automatic events
 
-| Event             | When                                                                              | Properties                                                                    |
-| ----------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `$pageview`       | On load and on each client-side navigation                                        | Your own, through `mira('page', …)`                                           |
-| `$engagement`     | When the person leaves a page (next SPA page, tab hidden, page closed); not < 1 s | `engaged_ms` (time the page was visible), `scroll_depth` (0, 25, 50, 75, 100) |
-| `$outbound_click` | A click on a link to another site (`www.` does not count as another site)         | `url` (origin and path, no query or hash), `domain`                           |
-| `$file_download`  | A click on a link to a file (PDF, ZIP, CSV, …) or with a `download` attribute     | `url` (origin and path), `extension`                                          |
-| `$form_submit`    | A form is submitted                                                               | `form_id`, `form_name`, `action` (path only). **Never field values.**         |
+| Event             | When                                                                                         | Properties                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `$pageview`       | On load, on each client-side navigation, and when a page returns from the back-forward cache | Your own, through `mira('page', …)`                                           |
+| `$engagement`     | When the person leaves a page (next SPA page, tab hidden, page closed); not < 1 s            | `engaged_ms` (time the page was visible), `scroll_depth` (0, 25, 50, 75, 100) |
+| `$outbound_click` | A click on a link to another site (`www.` does not count as another site)                    | `url` (origin and path, no query or hash), `domain`                           |
+| `$file_download`  | A click on a link to a file (PDF, ZIP, CSV, …) or with a `download` attribute                | `url` (origin and path), `extension`                                          |
+| `$form_submit`    | A form is submitted                                                                          | `form_id`, `form_name`, `action` (path only). **Never field values.**         |
 
 These events describe the page, not the device, so they are sent at every tier (T0 too). If a
 person comes back to a hidden tab, the next `$engagement` carries only the time since the last
 one, so `engaged_ms` adds up per page view.
+
+A page that only replaces the query of its own address (a search field, tags cleaned away) is still
+the same page view.
 
 Each `$engagement` names its page view (`page_event_id`, the `event_id` of that `$pageview`), so
 the time counts for the visit the page view belongs to, also when a tab is shown again an hour
@@ -280,8 +333,9 @@ IP and user agent are request data. The server turns the IP into geo at ingest a
 **Consent changes take effect on the next event, without a reload.** When analytics consent is
 granted in the middle of a visit, the SDK creates the `anonymous_id` and sends `$consent_changed`;
 the server links the cookieless session to it, so the visit keeps its source. When consent is
-revoked, the SDK deletes everything it stored and is cookieless again. Marketing consent only
-changes the stamp.
+revoked, the SDK deletes everything it stored and is cookieless again. A "no" at the start of a
+visit deletes what an earlier visit stored, and a "no" in one tab counts in the site's other tabs.
+Marketing consent only changes the stamp.
 
 **Global Privacy Control:** if `navigator.globalPrivacyControl` is `true`, marketing is treated as
 denied. GPC is a legally binding opt-out of selling or sharing in several US states, and marketing
@@ -346,22 +400,24 @@ nothing and buffers nothing, and no request goes to the recording routes.
 
 The SDK looks for these CMPs in this order and follows the first one it finds. Until the CMP
 answers, the state is `unknown` (T0). The first automatic pageview waits up to 1 s for that answer,
-so a returning visitor's pageview already carries their consent. The script tag carries only how
+so a returning visitor's pageview already carries their consent. Its address, campaign tags,
+referrer, title and time are those of the start, whatever the page does meanwhile, and it goes at
+once when the visitor leaves sooner. The script tag carries only how
 each banner is detected; the code that follows a banner is `mira-consent@<version>.js`, loaded
 once one is found ([Script files](#script-files)). A page without one of these banners never
 fetches it.
 
-| CMP                               | Read through                                                                     | Mapping                                                                                                                                                                                                             |
-| --------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Usercentrics v3                   | `__ucCmp.getConsentDetails()`, `UC_CONSENT` event                                | A service named "MIRA FIVE" decides both. Otherwise a `statistics`/`analytics`/`performance` category → analytics (else analytics follows `marketing`); `marketing` → marketing. `IMPLICIT` consent = not answered. |
-| Usercentrics v2                   | `UC_UI.getServicesBaseInfo()`, `UC_UI_INITIALIZED`, `UC_UI_CMP_EVENT`, `ucEvent` | Same as v3                                                                                                                                                                                                          |
-| Cookiebot                         | `Cookiebot.consent`, `CookiebotOnConsentReady` / `OnAccept` / `OnDecline`        | statistics → analytics, marketing → marketing; no `hasResponse` = not answered                                                                                                                                      |
-| consentmanager                    | `__cmp('getCMPData')`, `__cmp('addEventListener', ['consent', …])`               | TCF purposes as below; classic setups: c53 → analytics, c52 → marketing (check your purpose ids)                                                                                                                    |
-| CCM19                             | `CCM.acceptedEmbeddings`, `ccm19WidgetClosed`                                    | Add MIRA FIVE as an embedding: accepted → analytics. A second embedding "MIRA FIVE Marketing" → marketing.                                                                                                          |
-| Borlabs Cookie 3                  | `BorlabsCookie.Consents`, `borlabs-cookie-consent-saved`                         | `statistics` group (or a `mira-five` service) → analytics, `marketing` group → marketing                                                                                                                            |
-| Shopify Customer Privacy API      | `Shopify.customerPrivacy`, `visitorConsentCollected`                             | `analyticsProcessingAllowed()` → analytics, `marketingAllowed()` → marketing; not allowed while `shouldShowBanner()` = not answered                                                                                 |
-| Any TCF 2.2 CMP                   | `__tcfapi('addEventListener', 2, …)`                                             | analytics: purpose 1 and 8 or 9. marketing: purposes 1, 2, 3, 4 and 7. `gdprApplies: false` → both granted.                                                                                                         |
-| Google Consent Mode v2 (fallback) | `gtag('consent', …)` commands in `dataLayer`                                     | `analytics_storage` → analytics; `ad_storage` and `ad_user_data` → marketing. A `default` of denied without an update = not answered. Used only after page load when no CMP was found.                              |
+| CMP                               | Read through                                                                     | Mapping                                                                                                                                                                                                                                                                                           |
+| --------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Usercentrics v3                   | `__ucCmp.getConsentDetails()`, `UC_CONSENT` event                                | A service named "MIRA FIVE" decides both. Otherwise a `statistics`/`analytics`/`performance` category → analytics (else analytics follows `marketing`); `marketing` → marketing. `IMPLICIT` consent = not answered.                                                                               |
+| Usercentrics v2                   | `UC_UI.getServicesBaseInfo()`, `UC_UI_INITIALIZED`, `UC_UI_CMP_EVENT`, `ucEvent` | Same as v3                                                                                                                                                                                                                                                                                        |
+| Cookiebot                         | `Cookiebot.consent`, `CookiebotOnConsentReady` / `OnAccept` / `OnDecline`        | statistics → analytics, marketing → marketing; no `hasResponse` = not answered                                                                                                                                                                                                                    |
+| consentmanager                    | `__cmp('getCMPData')`, `__cmp('addEventListener', ['consent', …])`               | TCF purposes as below; classic setups: c53 → analytics, c52 → marketing (check your purpose ids)                                                                                                                                                                                                  |
+| CCM19                             | `CCM.acceptedEmbeddings`, `ccm19WidgetClosed`                                    | Add MIRA FIVE as an embedding: accepted → analytics. A second embedding "MIRA FIVE Marketing" → marketing.                                                                                                                                                                                        |
+| Borlabs Cookie 3                  | `BorlabsCookie.Consents`, `borlabs-cookie-consent-saved`                         | `statistics` group (or a `mira-five` service) → analytics, `marketing` group → marketing                                                                                                                                                                                                          |
+| Shopify Customer Privacy API      | `Shopify.customerPrivacy`, `visitorConsentCollected`                             | `analyticsProcessingAllowed()` → analytics, `marketingAllowed()` → marketing; not allowed while `shouldShowBanner()` = not answered                                                                                                                                                               |
+| Any TCF 2.2 CMP                   | `__tcfapi('addEventListener', 2, …)`                                             | analytics: purpose 1 and 8 or 9. marketing: purposes 1, 2, 3, 4 and 7. `gdprApplies: false` → both granted.                                                                                                                                                                                       |
+| Google Consent Mode v2 (fallback) | `gtag('consent', …)` commands in `dataLayer`                                     | `analytics_storage` → analytics; `ad_storage` and `ad_user_data` → marketing. A `default` of denied without an update = not answered, and so is a `default` for some regions only, whatever it says: the SDK does not know where the visitor is. Used only after page load when no CMP was found. |
 
 ## Shopify
 
@@ -386,8 +442,13 @@ cookie is removed and the attribute emptied. Identify a logged-in customer in th
 ```liquid
 {% if customer %}
   <script>mira('identify', 'shopify:{{ customer.id }}', {}, { externalIds: { shopify_customer: '{{ customer.id }}' } });</script>
+{% else %}
+  <script>mira('identify', null);</script>
 {% endif %}
 ```
+
+Without the `{% else %}` a customer who signed out stays known on that device, and whoever uses it
+next counts as them.
 
 **Checkout.** The pixel can only see Shopify's own consent answer. A store with its own cookie banner
 must connect it to Shopify's customer privacy settings (the banner reports its choice to Shopify)
@@ -438,12 +499,12 @@ hashes, so a page that pins `mira.js` with Subresource Integrity pins every file
 | File                         | Loaded                                                                                                  | gzip    |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- | ------- |
 | `mira.js`                    | on every page                                                                                           | 9.0 kB  |
-| `mira-consent@<version>.js`  | once a banner from the table above is detected                                                          | 1.9 kB  |
-| `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                                                           | 1.7 kB  |
-| `mira-signals@<version>.js`  | when the project detects behavior signals                                                               | 6.2 kB  |
+| `mira-consent@<version>.js`  | once a banner from the table above is detected                                                          | 2.0 kB  |
+| `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                                                           | 1.8 kB  |
+| `mira-signals@<version>.js`  | when the project detects behavior signals                                                               | 6.9 kB  |
 | `mira-handoff@<version>.js`  | on a page that embeds Calendly, Cal.com, Typeform or Tally (or links to one, with `data-handoff-links`) | 1.5 kB  |
-| `mira-recorder@<version>.js` | when the server records the visit, with analytics consent                                               | 28.6 kB |
-| `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it                                          | 7.8 kB  |
+| `mira-recorder@<version>.js` | when the server records the visit, with analytics consent                                               | 29.0 kB |
+| `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it                                          | 8.0 kB  |
 
 A first-party proxy forwards `/sdk/mira-*@<version>.js` like the script. A copied, self-hosted
 `mira.js` needs the files beside it under those names (`dist/mira-consent.js` as
@@ -454,11 +515,13 @@ it imports dynamically, so your bundler splits them into chunks of their own.
 
 ## Delivery
 
-- In-memory queue, batches of up to 50 events or every 2 s, `fetch` with `keepalive`.
+- In-memory queue, batches of up to 50 events and 60 kB, every 2 s, `fetch` with `keepalive`.
 - Every batch carries a random `stream` id per page load (memory only) and a `seq` from 1, so the
   server can count lost batches; a retry resends the same batch with the same `seq`.
 - On `visibilitychange: hidden` and `pagehide`, the queue goes out with `navigator.sendBeacon` to
-  `/v1/p` (`text/plain`, no CORS preflight).
+  `/v1/p` (`text/plain`, no CORS preflight). Nobody says whether a beacon arrived, and an offline
+  browser takes it all the same. So its events go once more when the page is shown again or, with
+  analytics consent, from the next page; the server knows their ids and counts each once.
 - Network errors, 5xx and 429 are retried with exponential backoff and jitter, never sooner than
   `retry-after` (seconds or a date, at most 5 minutes), with the same `event_id`s (UUIDv7), so
   the server counts each event once. Other 4xx answers drop the batch.
@@ -466,9 +529,11 @@ it imports dynamically, so your bundler splits them into chunks of their own.
   survey's own fields always fit within the 64 properties, and an id over 200 characters is
   refused, never cut.
 - At most 1000 queued events and 24 hours of age. With analytics consent, unsent events are kept in
-  localStorage and sent on the next page.
+  localStorage and sent on the next page, without the traits of a person who has signed out. Without
+  it nothing is stored, so what a page could not send before it closed is lost.
 - Nothing is captured or sent while the page is prerendered.
-- The SDK never throws into your page. Pass `debug: true` (or `data-debug="true"`) to see warnings.
+- The SDK never throws into your page. Pass `debug: true` (or `data-debug="true"`) to see what was
+  dropped, what the server refused, and why.
 
 ## For AI coding assistants
 
@@ -501,9 +566,11 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
    (tag: `mira("consent", { analytics: true, marketing: false })`) only for a banner the site
    built itself. On a Shopify storefront the tag takes `data-consent="shopify"`.
 5. **Identify:** after sign-in `mira.identify("user_42", { plan: "pro" })` (tag:
-   `mira("identify", "user_42", { plan: "pro" })`), and `mira.reset()` on sign-out. The id is the
-   site's own user id, never an email; email, name and phone go into the traits, which MIRA FIVE
-   encrypts at rest.
+   `mira("identify", "user_42", { plan: "pro" })`), and `mira.reset()` on sign-out. Where a
+   sign-out loads a new page, call `mira.identify(null)` (tag: `mira("identify", null)`) on every
+   page on which nobody is signed in, else the next person on the device counts as the one before;
+   call neither while the session still loads. The id is the site's own user id, never an email;
+   email, name and phone go into the traits, which MIRA FIVE encrypts at rest.
 6. **Events:** `mira.track("signup_started", { plan: "pro" })` (tag:
    `mira("track", "signup_started", { plan: "pro" })`) for what a person does in the browser;
    names starting with `$` are reserved. A result that must count exactly once (a sign-up, a lead,
@@ -511,8 +578,9 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
    FIVE, not in code.
 7. **Server:** this package never sends revenue, and a public key cannot create it. Revenue and
    server events come from the backend with `@mirafive/node` (read its `AGENT_GUIDE.md`) or a
-   framework package's server entry. Send `mira.anonymousId` to the backend with the request that
-   creates the order; it is `undefined` without analytics consent, and the event then still counts.
+   framework package's server entry. Send `mira.anonymousId` (tag: `window.mira.anonymousId`, for
+   example in a hidden form field) to the backend with the request that creates the order; it is
+   `undefined` without analytics consent, and the event then still counts.
 8. **Check:** `createMira({ key, debug: true })` (tag: `data-debug="true"`) logs what was dropped
    and why. In the browser's network tab every batch is a `POST` to `/v1/batch`, answered with
    status 202. MIRA FIVE then shows the source receiving: Sources in the dashboard, or
@@ -523,11 +591,15 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
 - **Money** is sent only from the server: integer minor units plus an ISO 4217 currency
   (`amount: 1999, currency: "EUR"` is 19.99 EUR), never floats.
 - **Count once:** give money an `entryId` from the payment provider (`stripe:in_123`), so the
-  Stripe connector and retries do not double it. Give business events a stable id:
-  `eventId: await eventIdFor("order:123:paid")`. The same key gives the same id in every SDK.
+  Stripe connector and retries do not double it. Give business events a stable id, on the server
+  `eventId: await eventIdFor("order:123:paid")`, in the browser
+  `mira.track("signup", {}, { eventId: await eventIdFor("signup:42") })`. The same key gives the
+  same id in every SDK.
 - **Personal data** never goes into event names or properties.
 - **Never block on analytics:** event methods return nothing, never throw, and batch on their
   own. Do not `await` or `try` them.
+- **Content Security Policy:** put the site's nonce on both tags of the script tag; the SDK passes it
+  on to the files it loads.
 - **One client:** create it once per page, in one module, and import it; `createMira` outside a
   browser returns a client that does nothing, so server rendering needs no guard.
 - **Booking and form tools:** the SDK puts the visitor id into embedded Calendly, Cal.com,

@@ -41,6 +41,8 @@ describe("destroy", () => {
     expect(wrapped).not.toContain(push);
     expect(wrapped).not.toContain(pushState);
     mira.destroy();
+    // The pageview that waited for the banner leaves with the instance; nothing does after it.
+    expect(fake.received().map((event) => event.event)).toEqual(["$pageview"]);
     const restored: unknown[] = [Reflect.get(dataLayer, "push"), Reflect.get(history, "pushState")];
     expect(restored).toEqual([push, pushState]);
 
@@ -53,7 +55,7 @@ describe("destroy", () => {
     await mira.flush();
     expect(link.reads).toEqual([]);
     expect(fake.requests).toHaveLength(0);
-    expect(fake.beacons).toHaveLength(0);
+    expect(fake.beacons).toHaveLength(1);
   });
 
   test("before init, nothing ever starts", async () => {
@@ -135,10 +137,12 @@ describe("transport", () => {
   test("keepalive counts UTF-8 bytes, not characters", async () => {
     const fake = fakeHost();
     const mira = createMira({ ...base, autocapture: false }, fake.host);
-    // 25 events of 2000 umlauts: about 50 000 characters, but 100 000 bytes.
+    // 25 events of 2000 umlauts: about 50 000 characters, but 100 000 bytes, too much for one
+    // request that survives the page.
     for (let index = 0; index < 25; index += 1) mira.track("long", { text: "ü".repeat(2000) });
     await mira.flush();
-    expect(fake.requests.map((request) => request.keepalive)).toEqual([false]);
+    expect(fake.requests.map((request) => request.keepalive)).toEqual([true, true]);
+    expect(fake.events()).toHaveLength(25);
   });
 
   test("a Retry-After date is honoured, and never longer than the longest backoff", async () => {

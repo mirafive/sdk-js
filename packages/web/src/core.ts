@@ -3,23 +3,21 @@ import {
   cleanProperties,
   cutText,
   DEFAULT_HOST,
-  keyKind,
   LIMITS,
   touchpointChannels,
   trimHost,
   uuidv7,
   type ExternalIdType,
+  type Properties,
   type TouchpointChannel,
   type WireEvent,
 } from "@mirafive/protocol";
 
-import { pageKey, type watchNavigation } from "./autocapture";
+import { pageKey, samePath, type watchNavigation } from "./autocapture";
 import type { Engagement, watchEngagement, watchInteractions } from "./behavior";
 import { followBanners } from "./consent/follow";
-import type { followShopify } from "./consent/shopify";
 import {
   fromChoice,
-  sameStatus,
   UNKNOWN,
   type ConsentAdapter,
   type ConsentChoice,
@@ -27,10 +25,10 @@ import {
   type Host,
 } from "./consent/types";
 import { buildContext, readClientHints, type ClientHints, type PageInfo } from "./context";
+import { field } from "./field";
 import type { HandoffFactory, HandoffUpdate } from "./handoff/control";
-import type { ReplayControl, ReplayFactory } from "./replay/control";
-import type { shopifyStorefront } from "./shopify/storefront";
-import type { Signals, SignalsFactory } from "./signals/control";
+import type { ReplayControl, ReplayEnvironment, ReplayFactory } from "./replay/control";
+import type { Signals, SignalsEnvironment, SignalsFactory } from "./signals/control";
 import { createStore, KEYS } from "./storage";
 import { createTransport, type QueuedEvent, type Transport } from "./transport";
 
@@ -98,6 +96,14 @@ export interface IdentifyOptions {
   externalIds?: Partial<Record<ExternalIdType, string>>;
 }
 
+export interface TrackOptions {
+  /**
+   * Report one fact from several places only once: the browser and your server send the event with
+   * the same id, a UUID. `eventIdFor("order:123:paid")` makes a stable one from your own key.
+   */
+  eventId?: string;
+}
+
 /**
  * The answer to "How did you hear about us?", as a touchpoint the attribution models credit like
  * a visit. Needs a `channel` or a `source`.
@@ -131,15 +137,29 @@ export interface Mira<Events extends EventMap = EventMap> {
   /** A manual pageview, for example `{ status: 404 }` on your not-found page. */
   page(properties?: Record<string, unknown>): void;
   /** A custom event. Names starting with `$` are reserved for MIRA FIVE. */
-  track<Name extends keyof Events & string>(name: Name, properties?: Events[Name]): void;
+  track<Name extends keyof Events & string>(
+    name: Name,
+    properties?: Events[Name],
+    options?: TrackOptions,
+  ): void;
   /** `$non_interaction: true` marks an event the person did not cause: it starts no visit. */
   track<Name extends keyof Events & string>(
     name: Name,
     properties: Events[Name] & { $non_interaction?: boolean },
+    options?: TrackOptions,
   ): void;
   /** A survey answer ("How did you hear about us?") as a touchpoint. */
   survey(input: SurveyInput): void;
-  identify(userId: string, traits?: Record<string, unknown>, options?: IdentifyOptions): void;
+  /**
+   * Who is signed in, by your own user id. `null` says that nobody is: a user an earlier page named
+   * is forgotten as on `reset()`, so a sign-out that loads a new page counts too; a visitor who
+   * never signed in keeps their anonymous id. While your app still loads its session, call neither.
+   */
+  identify(
+    userId: string | null,
+    traits?: Record<string, unknown>,
+    options?: IdentifyOptions,
+  ): void;
   group(groupId: string, traits?: Record<string, unknown>): void;
   consent(choice: "auto" | "shopify" | ConsentChoice): void;
   /**
@@ -164,11 +184,22 @@ export interface Mira<Events extends EventMap = EventMap> {
   readonly anonymousId: string | undefined;
 }
 
-/** Shopify mode (`consent: 'shopify'`): Shopify's consent, and the cookie and cart hook. */
-export interface ShopifyParts {
-  follow: typeof followShopify;
-  storefront: typeof shopifyStorefront;
+/** What Shopify mode gets from the instance. */
+export interface ShopifyCore {
+  /** The instance, for its `anonymousId`. */
+  mira: Pick<Mira, "anonymousId">;
+  /** Sets who hears the visitor's id, unless somebody does (the page's own hook). Returns who does. */
+  hook: (hook?: MiraOptions["onAnonymousId"]) => MiraOptions["onAnonymousId"];
+  /** Applies a consent. Never throws. */
+  emit: (status: ConsentStatus) => void;
+  adapters: readonly ConsentAdapter[];
+  /** The core's banner follower, so Shopify's file of the script tag does not carry its own. */
+  follow: typeof followBanners;
+  warn: (message: string, error?: unknown) => void;
 }
+
+/** Shopify mode (`consent: 'shopify'`, `shopify/mode.ts`). Returns the function that ends it. */
+export type ShopifyMode = (host: Host, core: ShopifyCore) => () => void;
 
 /** What the SDK captures on its own besides pageviews. */
 export interface CaptureParts {
@@ -179,7 +210,7 @@ export interface CaptureParts {
 
 /**
  * The parts an entry builds the SDK from, so each file carries only what it uses: the npm entry
- * passes them all, the script tag loads the Shopify parts and the CMP adapters' subscriptions only
+ * passes them all, the script tag loads Shopify mode and the CMP adapters' subscriptions only
  * on a page that needs them, pixel mode passes neither nor autocapture. A missing part is a feature
  * the instance does not have.
  */
@@ -197,8 +228,8 @@ export interface Parts {
   handoff?: HandoffFactory;
   /** The CMP adapters `consent: 'auto'` tries when the options name none. */
   adapters?: readonly ConsentAdapter[];
-  /** Shopify mode's parts: at hand (npm), or loaded the first time a page asks for the mode (script tag). */
-  shopify?: ShopifyParts | (() => Promise<ShopifyParts>);
+  /** Shopify mode: at hand (npm), or loaded the first time a page asks for it (script tag). */
+  shopify?: () => ShopifyMode | Promise<ShopifyMode>;
   /** Engagement, SPA pageviews, outbound clicks, downloads and form submits. */
   capture?: CaptureParts;
 }
@@ -216,8 +247,12 @@ const idOf = (value: unknown) => {
   return id.length > LIMITS.idLength ? "" : id;
 };
 const PERSIST_DELAY_MS = 500;
-/** About 1 km, as the ingest keeps it (docs/data-collection.md, 2. Location). */
-const twoDecimals = (degrees: number) => Math.round(degrees * 100) / 100;
+/**
+ * Degrees within ±`max`, rounded to about 1 km as the ingest keeps them (docs/data-collection.md,
+ * 2. Location), or NaN.
+ */
+const degrees = (value: unknown, max: number) =>
+  typeof value === "number" && Math.abs(value) <= max ? Math.round(value * 100) / 100 : Number.NaN;
 /** A page left within a second was not read; its `$engagement` would only be noise. */
 const MIN_ENGAGED_MS = 1_000;
 
@@ -240,9 +275,6 @@ export function createCore<Events extends EventMap = EventMap>(
   /** Removes every listener the instance added, on `destroy()`. */
   const life = new AbortController();
   const { signal } = life;
-  let leave: (() => void) | undefined;
-  let stopNavigation: (() => void) | undefined;
-  let firstConsentTimer: ReturnType<typeof setTimeout> | undefined;
   let transport: Transport | undefined;
   let replay: ReplayControl | undefined;
   let signals: Signals | undefined;
@@ -250,18 +282,23 @@ export function createCore<Events extends EventMap = EventMap>(
 
   let status: ConsentStatus = UNKNOWN;
   let anonymousId: string | undefined;
-  let userId: string | undefined;
+  /** The device keeps the ids, so the site's tabs share them. False where storage is blocked. */
+  let shared = false;
+  /** `null`: the page said that nobody is signed in, whoever an earlier page stored. */
+  let userId: string | null | undefined;
   let groupId: string | undefined;
-  /** An `identify` made before consent (traits, external ids); sent once analytics consent arrives. */
-  let pendingIdentify: Partial<WireEvent> | undefined;
+  /** What `identify` and `group` said before consent; sent once analytics consent arrives. */
+  let unsaid: Partial<Record<"identify" | "group", Partial<WireEvent>>> = {};
   let location: LocationInput | undefined;
   /** Whether this page already sent something without consent (so a cookieless session exists to carry over). */
   let sentWithoutConsent = false;
   let page: PageInfo = { url: "", referrer: "" };
   let lastPageKey = "";
+  /** The pageview that waits for the banner's answer: `page` and this are what the start saw. */
+  let waiting: { properties: Properties; at: Date } | undefined;
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
   let stopAuto: (() => void) | undefined;
   let adapters = parts.adapters ?? [];
-  let onFirstConsent: (() => void) | undefined;
   /** Client hints, read once per analytics grant and kept in memory only. */
   let hints: ClientHints | undefined;
   let hintsAsked = false;
@@ -271,10 +308,8 @@ export function createCore<Events extends EventMap = EventMap>(
   let onAnonymousId: MiraOptions["onAnonymousId"];
   /** A `consent` call made before `init`: it wins over the option, as it did when replayed after. */
   let pendingConsent: "auto" | "shopify" | ConsentChoice | undefined;
-  /** `consent: 'shopify'` is the page's choice: the hook is wired when Shopify is there, even if late. */
-  let shopifyMode = false;
-  /** Shopify mode's parts, once they are at hand. */
-  let shopifyParts = typeof parts.shopify === "function" ? undefined : parts.shopify;
+  /** Shopify mode, once it is at hand. */
+  let shopify: ShopifyMode | undefined;
 
   const store = createStore(() => host.localStorage);
   const analytics = () => status.analytics === "granted";
@@ -282,14 +317,16 @@ export function createCore<Events extends EventMap = EventMap>(
     if (debug) console.warn(`MIRA FIVE: ${message}`, error ?? "");
   };
 
+  const clean = (properties: unknown, max?: number) =>
+    cleanProperties(properties, max, (key) => warn(`${key}: objects in a list are not sent`));
+
   /** Every public method goes through here: the SDK must never throw into the host page. */
-  const guard =
-    <A extends unknown[]>(name: string, action: (...args: A) => void) =>
-    (...args: A) => {
+  const guard = <A extends unknown[]>(name: string, action: (...args: A) => void) => {
+    const run = (...args: A) => {
       try {
         if (ended) return;
         if (!started && name !== "init" && name !== "consent") {
-          if (early.length < 1_000) early.push(() => action(...args));
+          if (early.length < 1_000) early.push(() => run(...args));
           return;
         }
         action(...args);
@@ -297,24 +334,29 @@ export function createCore<Events extends EventMap = EventMap>(
         warn(`${name} failed`, error);
       }
     };
+    return run;
+  };
 
   // Persisting the queue is batched: serialising up to 1000 events on every call would cost
   // main-thread time for nothing.
   let persistTimer: ReturnType<typeof setTimeout> | undefined;
   let persistNext: QueuedEvent[] = [];
-  const persist = (events: QueuedEvent[]) => {
+  const persist = (events = persistNext) => {
     if (!store.open) return;
     persistNext = events;
-    persistTimer ??= setTimeout(() => {
-      persistTimer = undefined;
-      store.set(KEYS.queue, persistNext.length ? JSON.stringify(persistNext) : undefined);
-    }, PERSIST_DELAY_MS);
+    persistTimer ??= setTimeout(persistNow, PERSIST_DELAY_MS);
   };
   const persistNow = () => {
     if (persistTimer === undefined) return;
     clearTimeout(persistTimer);
     persistTimer = undefined;
-    store.set(KEYS.queue, persistNext.length ? JSON.stringify(persistNext) : undefined);
+    // What the person before said about themselves (email, name) leaves the device with them. Their
+    // events wait without it; this page still sends them whole.
+    // oxlint-disable-next-line oxc/no-map-spread -- a copy on purpose
+    const events = persistNext.map((event) =>
+      event.anonymous_id === anonymousId ? event : { ...event, traits: undefined },
+    );
+    store.set(KEYS.queue, events.length ? JSON.stringify(events) : undefined);
   };
 
   function enqueue(
@@ -322,6 +364,7 @@ export function createCore<Events extends EventMap = EventMap>(
     event: string,
     extra: Partial<WireEvent> = {},
     at: PageInfo = pageNow(),
+    time: Date = now(),
   ): string | undefined {
     if (!transport) return undefined;
     const consented = analytics();
@@ -329,10 +372,11 @@ export function createCore<Events extends EventMap = EventMap>(
       event_id: uuidv7(),
       type,
       event,
-      timestamp: now().toISOString(),
-      properties: extra.properties ?? {},
+      timestamp: time.toISOString(),
+      properties: {},
       context: buildContext(host, at, consented ? { hints, location } : undefined),
       consent: { ...status },
+      ...extra,
     };
     // Identifiers only with analytics consent (docs/integrity.md, guarantee 7).
     if (consented) {
@@ -342,9 +386,6 @@ export function createCore<Events extends EventMap = EventMap>(
     } else {
       sentWithoutConsent = true;
     }
-    if (extra.traits) queued.traits = extra.traits;
-    if (extra.external_ids) queued.external_ids = extra.external_ids;
-    if (extra.page_event_id) queued.page_event_id = extra.page_event_id;
     transport.enqueue(queued);
     return queued.event_id;
   }
@@ -355,20 +396,37 @@ export function createCore<Events extends EventMap = EventMap>(
    */
   function pageNow(): PageInfo {
     const url = host.location.href;
-    if (!page.url) return { url, referrer: host.document.referrer };
-    return { url, referrer: pageKey(url) === lastPageKey ? page.referrer : page.url };
+    const before = pageKey(url) === lastPageKey ? page.referrer : page.url;
+    return { url, referrer: page.url ? before : host.document.referrer };
   }
 
-  function advancePage() {
-    page = { ...pageNow(), title: host.document.title };
-    lastPageKey = pageKey(page.url);
+  /**
+   * A page view begins: its address, referrer, title and time are taken now. `hold` delays only the
+   * sending, until the banner answers, the wait is over or the page is left.
+   */
+  function capturePage(properties?: Record<string, unknown>, hold?: boolean) {
+    const said = clean(properties);
+    // `page()` for the view that still waits says more about it: one view, not two.
+    if (waiting && pageKey(host.location.href) === lastPageKey) waiting.properties = said;
+    else {
+      releasePage();
+      reportEngagement(false);
+      page = { ...pageNow(), title: host.document.title || undefined };
+      lastPageKey = pageKey(page.url);
+      waiting = { properties: said, at: now() };
+      engagement?.restart();
+    }
+    if (hold) waitTimer = setTimeout(releasePage, CONSENT_WAIT_MS);
+    else releasePage();
   }
 
-  function capturePage(properties?: Record<string, unknown>) {
-    reportEngagement(false);
-    advancePage();
-    pageEventId = enqueue("page", "$pageview", { properties: cleanProperties(properties) });
-    engagement?.restart();
+  /** Sends the pageview that waited, with the consent of now. */
+  function releasePage() {
+    if (!waiting) return;
+    const { properties, at } = waiting;
+    waiting = undefined;
+    clearTimeout(waitTimer);
+    pageEventId = enqueue("page", "$pageview", { properties }, page, at);
   }
 
   /**
@@ -385,16 +443,21 @@ export function createCore<Events extends EventMap = EventMap>(
     enqueue(
       "track",
       "$engagement",
-      { properties: { ...numbers }, ...(pageEventId ? { page_event_id: pageEventId } : {}) },
+      { properties: { ...numbers }, page_event_id: pageEventId },
       page,
     );
   }
 
-  /** Autocapture's entry: one pageview per distinct page, however many signals fired. */
-  function autoPage() {
+  /**
+   * Autocapture's entry: one pageview per distinct page, however many signals fired. A page that
+   * only replaced the query of its own address (a search field, tags cleaned away) is still that page.
+   */
+  function autoPage(replaced?: boolean, hold?: boolean) {
     tellHandoff();
-    if (pageKey(host.location.href) === lastPageKey) return;
-    capturePage();
+    const key = pageKey(host.location.href);
+    if (key === lastPageKey) return;
+    if (replaced && samePath(key, lastPageKey)) lastPageKey = key;
+    else capturePage(undefined, hold);
   }
 
   /**
@@ -402,9 +465,6 @@ export function createCore<Events extends EventMap = EventMap>(
    * downgrading within a session).
    */
   function applyConsent(next: ConsentStatus) {
-    // Shopify may appear after init (an async script that ran before Shopify's head scripts): the
-    // cookie and cart hook is wired before the first tier change that needs it.
-    if (shopifyMode) wireShopify(next);
     // Global Privacy Control is a legally binding opt-out of "selling or sharing" in several US
     // states (CCPA/CPRA and others). Marketing consent exists to share data with ad platforms, so
     // a GPC signal denies it. Analytics stays the CMP's decision: measuring one's own site is not
@@ -418,26 +478,21 @@ export function createCore<Events extends EventMap = EventMap>(
     }
     const before = status;
     status = next;
-    // Told once after a "no", so an integration removes what an earlier visit left (Shopify's cart).
-    let forget = next.analytics === "denied";
-    if (!sameStatus(before, next)) {
-      const wasConsented = before.analytics === "granted";
-      // An engagement sent under the new tier must not point at a pageview of the old one: that
-      // would tie an event without ids to one with them (or the other way round).
-      if (wasConsented !== analytics()) pageEventId = undefined;
-      if (!wasConsented && analytics()) upgrade();
-      else if (wasConsented && !analytics()) {
-        downgrade();
-        forget = true;
-      }
-      // Recording follows analytics consent: loaded at T1, stopped and withdrawn below it.
-      if (wasConsented !== analytics()) replay?.consent(analytics());
-    }
-    if (forget) announceId();
-    // After the tier switch, so a waiting first pageview carries the new anonymous id. A report
-    // that changes nothing and still knows nothing (Shopify looking for its API, a banner whose
-    // script still loads) leaves it waiting for the answer, up to CONSENT_WAIT_MS.
-    if (!sameStatus(before, status) || status.analytics !== "unknown") onFirstConsent?.();
+    const had = before.analytics === "granted";
+    const has = analytics();
+    const refused = next.analytics === "denied";
+    // An engagement sent under the new tier must not point at a pageview of the old one: that
+    // would tie an event without ids to one with them (or the other way round).
+    if (had !== has) pageEventId = undefined;
+    if (has && !had) upgrade();
+    // A "no" removes what an earlier page or visit stored too, not only what this page did.
+    if (!has && (had || refused)) downgrade();
+    // Recording follows analytics consent: loaded at T1, stopped and withdrawn below it.
+    if (had !== has || refused) replay?.consent(has);
+    // After the tier switch, so a waiting first pageview carries the new anonymous id. A report that
+    // still knows nothing (Shopify looking for its API, a banner whose script still loads) leaves it
+    // waiting for the answer, up to CONSENT_WAIT_MS.
+    if (next.analytics !== "unknown") releasePage();
   }
 
   function upgrade() {
@@ -450,13 +505,14 @@ export function createCore<Events extends EventMap = EventMap>(
       });
     }
     store.open = true;
-    anonymousId = store.get(KEYS.anonymousId) ?? uuidv7();
-    store.set(KEYS.anonymousId, anonymousId);
-    userId ??= store.get(KEYS.userId) ?? undefined;
-    groupId ??= store.get(KEYS.groupId) ?? undefined;
-    store.set(KEYS.userId, userId);
-    store.set(KEYS.groupId, groupId);
-    announceId();
+    const stored = store.get(KEYS.userId) ?? undefined;
+    // The page named somebody else, or nobody: whoever an earlier page stored signed out in between,
+    // with a page load, and takes their ids along.
+    const left = stored && userId !== undefined && userId !== stored;
+    if (userId === undefined) userId = stored;
+    groupId ??= (!left && store.get(KEYS.groupId)) || undefined;
+    keepIds((!left && store.get(KEYS.anonymousId)) || uuidv7());
+    shared = store.get(KEYS.anonymousId) === anonymousId;
 
     // Events a previous page could not deliver (stored only because consent was given then).
     try {
@@ -473,14 +529,15 @@ export function createCore<Events extends EventMap = EventMap>(
         properties: { analytics: status.analytics, marketing: status.marketing },
       });
     }
-    if (userId && pendingIdentify) {
-      enqueue("identify", "$identify", pendingIdentify);
-      pendingIdentify = undefined;
-    }
+    const { identify, group } = unsaid;
+    unsaid = {};
+    if (identify) say("identify", identify);
+    if (group) say("group", group);
   }
 
   function downgrade() {
-    // Revoked: everything MIRA stored on the device goes, and the SDK is cookieless again.
+    // Revoked, or refused from the start: everything MIRA stored on the device goes (deleting needs
+    // no read), and the SDK is cookieless (again).
     store.clear();
     store.open = false;
     clearTimeout(persistTimer);
@@ -488,36 +545,57 @@ export function createCore<Events extends EventMap = EventMap>(
     anonymousId = undefined;
     hints = undefined;
     hintsAsked = false;
+    // Told after every "no", so an integration removes what an earlier visit left (Shopify's cart).
+    announceId();
   }
 
-  /** The cookie and cart hook of Shopify mode, unless the page brought its own. */
-  function wireShopify(next?: ConsentStatus) {
-    if (onAnonymousId || !host.Shopify || !shopifyParts) return;
-    onAnonymousId = shopifyParts.storefront(host, warn);
-    // Consent may be given already (a banner's stored "yes"): tell the hook about the id it has not
-    // heard of. Not when the change in hand is a "no": the clean-up that follows is all it needs.
-    if (analytics() && (next ? next.analytics === "granted" : true)) announceId();
+  /** `$identify` and `$group`: without consent the ingest drops the ids, so they wait for it. */
+  function say(type: "identify" | "group", extra: Partial<WireEvent>) {
+    if (analytics()) enqueue(type, `$${type}`, extra);
+    else unsaid[type] = extra;
   }
 
-  /** Looks again when the page has loaded, for a page whose Shopify scripts run after this one. */
-  let stopWiring: (() => void) | undefined;
-  function wireWhenShopifyComes() {
-    stopWiring?.();
-    stopWiring = undefined;
-    if (!shopifyMode) return;
-    wireShopify();
-    if (onAnonymousId) return;
-    const retry = () => {
-      wireShopify();
-      if (onAnonymousId) stopWiring?.();
-    };
-    stopWiring = () => {
-      host.document.removeEventListener("DOMContentLoaded", retry);
-      host.removeEventListener("load", retry);
-      stopWiring = undefined;
-    };
-    host.document.addEventListener("DOMContentLoaded", retry, { signal });
-    host.addEventListener("load", retry, { signal });
+  /** The ids of this page, on the device with consent. */
+  function keepIds(id: string | undefined) {
+    anonymousId = id;
+    store.set(KEYS.anonymousId, id);
+    store.set(KEYS.userId, userId ?? undefined);
+    store.set(KEYS.groupId, groupId);
+    announceId();
+  }
+
+  /** Nothing of the person before stays on this page. What is recorded leaves under their ids. */
+  function leavePerson() {
+    replay?.reset();
+    userId = undefined;
+    groupId = undefined;
+    unsaid = {};
+    location = undefined;
+    // Nor through the page: an engagement after this must not name the previous person's pageview.
+    pageEventId = undefined;
+  }
+
+  /** Logout on a shared device, or somebody else signs in: they must not be linked to the one before. */
+  function nextPerson() {
+    leavePerson();
+    keepIds(analytics() ? uuidv7() : undefined);
+    persist();
+  }
+
+  /**
+   * The site's tabs share the ids, so what another one did counts here: a "no" there is one here,
+   * and so are a sign-in and a sign-out.
+   */
+  function followTabs() {
+    if (!analytics() || !shared) return;
+    const id = store.get(KEYS.anonymousId);
+    if (!id) return onConsent({ analytics: "denied", marketing: "denied" });
+    if (id !== anonymousId) leavePerson();
+    userId = store.get(KEYS.userId) ?? undefined;
+    groupId = store.get(KEYS.groupId) ?? undefined;
+    if (id === anonymousId) return;
+    anonymousId = id;
+    announceId();
   }
 
   function announceId() {
@@ -535,26 +613,29 @@ export function createCore<Events extends EventMap = EventMap>(
   }
 
   /**
-   * Shopify mode's start: the hook, then Shopify's consent. At once when the parts are at hand;
-   * otherwise when they have loaded, unless the page chose another mode by then. Until then the
-   * consent stays what it was, as while Shopify's own consent API loads.
+   * Starts Shopify mode: at once when it is at hand, otherwise when its file has loaded, unless the
+   * page chose another mode by then. Until then the consent stays what it was, as while Shopify's
+   * own consent API loads.
    */
   function startShopify(): () => void {
     let stop: (() => void) | undefined;
     let live = true;
-    const begin = (loaded: ShopifyParts) => {
-      shopifyParts = loaded;
+    const begin = (mode: ShopifyMode) => {
+      shopify = mode;
       if (!live) return;
-      wireWhenShopifyComes();
-      stop = loaded.follow(host, onConsent, adapters, followBanners);
+      stop = mode(host, {
+        mira: api,
+        hook: (hook) => (onAnonymousId ??= hook),
+        emit: onConsent,
+        adapters,
+        follow: followBanners,
+        warn,
+      });
     };
-    if (shopifyParts) begin(shopifyParts);
-    else if (typeof parts.shopify === "function") {
-      parts
-        .shopify()
-        .then(begin)
-        .catch((error: unknown) => warn("the Shopify part could not be loaded", error));
-    }
+    const mode = shopify ?? parts.shopify?.();
+    if (mode instanceof Promise) {
+      mode.then(begin).catch((error: unknown) => warn("Shopify mode could not be loaded", error));
+    } else if (mode) begin(mode);
     return () => {
       live = false;
       stop?.();
@@ -582,13 +663,25 @@ export function createCore<Events extends EventMap = EventMap>(
     }
   }
 
+  /** Page hide is the last moment we can send. `left`: the page is gone, not only in the background. */
+  function hide(left?: unknown) {
+    // A pageview does not wait for the banner longer than the page is there. Then the signals: what
+    // the page leaves behind (a form, a slow page) goes with the beacon.
+    releasePage();
+    signals?.hide(left);
+    reportEngagement(true);
+    transport?.beacon();
+    persistNow();
+    replay?.hide();
+  }
+
   function start(settings: MiraOptions) {
     if (started) return warn("init called twice; the first options stay");
-    if (!settings?.key) return warn("init needs the project's public key: createMira({ key })");
-    if (keyKind(settings.key) === "secret") {
+    if (!settings?.key) return warn("init needs the project's public key");
+    if (settings.key.startsWith("mira_sk_")) {
       // Always loud, not only in debug: a secret key in a page is a leak to fix now.
       console.error(
-        "MIRA FIVE: this is a secret key (mira_sk_…). It must never be in a web page: rotate it in the dashboard and use the project's public key (mira_pk_…). Nothing is sent.",
+        "MIRA FIVE: a secret key (mira_sk_…) must never be in a web page. Rotate it in the dashboard and use the public key (mira_pk_…). Nothing is sent.",
       );
       return;
     }
@@ -596,79 +689,78 @@ export function createCore<Events extends EventMap = EventMap>(
     const choice = pendingConsent ?? settings.consent ?? "auto";
     pendingConsent = undefined;
     onAnonymousId = settings.onAnonymousId;
-    // `consent: 'shopify'` on a storefront also shares the visitor's id with checkout.
-    shopifyMode = choice === "shopify";
-    wireWhenShopifyComes();
     adapters = settings.adapters ?? parts.adapters ?? [];
-    const origin = trimHost(settings.host ?? DEFAULT_HOST);
-    const send = host.fetch.bind(host);
-    const beacon = host.navigator.sendBeacon
-      ? (url: string, body: string | Blob) => host.navigator.sendBeacon(url, body)
-      : undefined;
-
-    replay = replayFactory?.({
+    /** What the parts need of this page and this instance: each takes its share. */
+    const environment = {
       host,
-      ingest: origin,
+      ingest: trimHost(settings.host ?? DEFAULT_HOST),
       key: settings.key,
-      fetch: send,
-      beacon,
+      fetch: host.fetch.bind(host),
+      beacon: host.navigator.sendBeacon
+        ? (url: string, body: string | Blob) => host.navigator.sendBeacon(url, body)
+        : undefined,
       query: () => ({
         consent_analytics: status.analytics,
         consent_marketing: status.marketing,
-        ...(analytics() && anonymousId ? { anonymous_id: anonymousId } : {}),
-        ...(analytics() && userId ? { user_id: userId } : {}),
+        anonymous_id: api.anonymousId,
+        user_id: (analytics() && userId) || undefined,
       }),
+      analytics,
+      track: (name, properties, url) =>
+        enqueue("track", name, { properties }, url ? { ...pageNow(), url } : undefined),
       warn,
-    });
+      signal,
+    } satisfies ReplayEnvironment & SignalsEnvironment;
     const autocapture = settings.autocapture ?? true;
     const on = (flag: keyof AutocaptureOptions) =>
       autocapture === true || (autocapture !== false && autocapture[flag] !== false);
-    signals = on("signals")
-      ? signalsFactory?.({
-          host,
-          signal,
-          analytics,
-          track: (name, properties, url) =>
-            enqueue("track", name, { properties }, url ? { ...pageNow(), url } : undefined),
-        })
-      : undefined;
+    replay = replayFactory?.(environment);
+    signals = on("signals") ? signalsFactory?.(environment) : undefined;
     handoff = parts.handoff?.(host, signal, !!settings.handoffLinks);
     transport = createTransport({
-      host: origin,
-      key: settings.key,
-      fetch: send,
-      beacon,
+      ...environment,
       persist,
       onAnswer: (body) => {
+        const rejected = field(body, "rejected");
+        if (Array.isArray(rejected) && rejected.length) warn("the ingest refused events", rejected);
         replay?.answer(body);
         signals?.answer(body);
       },
-      onError: (message) => warn(message),
+      onError: warn,
     });
     started = true;
 
-    // Page hide is the last moment we can send. `pagehide` covers bfcache and Safari, where
-    // `visibilitychange` is not always fired on unload.
-    const hide = (left?: unknown) => {
-      // Signals first: what the page leaves behind (a form, a slow page) goes with the beacon.
-      signals?.hide(left);
-      reportEngagement(true);
-      transport?.beacon();
-      persistNow();
-      replay?.hide();
-    };
-    leave = hide;
+    // `pagehide` covers bfcache and Safari, where `visibilitychange` is not always fired on unload.
     host.document.addEventListener(
       "visibilitychange",
       () => {
         if (host.document.visibilityState === "hidden") hide();
+        else transport?.shown();
       },
       { signal },
     );
     host.addEventListener("pagehide", hide, { signal });
-    host.addEventListener("pageshow", (event) => replay?.shown(event.persisted), {
-      signal,
-    });
+    host.addEventListener(
+      "pageshow",
+      (event) => {
+        if (!event.persisted) return;
+        // Back from the back-forward cache, where a page hears nothing of the other tabs: a view of
+        // its own, as when the browser had loaded it again.
+        followTabs();
+        if (on("pageviews")) capturePage();
+        transport?.shown();
+        replay?.shown(true);
+      },
+      { signal },
+    );
+    host.addEventListener(
+      "storage",
+      (event) => {
+        // Only ids this SDK keeps: a site that clears its own storage withdraws nothing.
+        if (/^mira_[aug]id$/.test(event.key ?? "")) followTabs();
+      },
+      { signal },
+    );
 
     const begin = () => {
       // Before the replayed calls, so a queued `page()` already counts its engaged time.
@@ -676,23 +768,13 @@ export function createCore<Events extends EventMap = EventMap>(
       capture?.interactions(
         host,
         { outbound: on("outbound"), downloads: on("downloads"), forms: on("forms") },
-        (name, properties) => enqueue("track", name, { properties: cleanProperties(properties) }),
+        (name, properties) => enqueue("track", name, { properties: clean(properties) }),
         signal,
       );
       for (const call of early.splice(0)) call();
-      if (capture && on("spa")) stopNavigation = capture.navigation(host, autoPage);
-      if (!on("pageviews")) return;
+      if (on("spa")) capture?.navigation(host, autoPage, signal);
       // In auto mode, the first pageview waits briefly for the CMP's answer.
-      if (stopAuto && status.analytics === "unknown") {
-        firstConsentTimer = setTimeout(() => onFirstConsent?.(), CONSENT_WAIT_MS);
-        onFirstConsent = () => {
-          onFirstConsent = undefined;
-          clearTimeout(firstConsentTimer);
-          autoPage();
-        };
-      } else {
-        autoPage();
-      }
+      if (on("pageviews")) autoPage(false, !!stopAuto && status.analytics === "unknown");
     };
 
     followConsent(choice);
@@ -716,37 +798,36 @@ export function createCore<Events extends EventMap = EventMap>(
   const api: Mira = {
     init: guard("init", start),
     page: guard("page", (properties?: Record<string, unknown>) => capturePage(properties)),
-    track: guard("track", (name: unknown, properties?: Record<string, unknown>) => {
-      if (typeof name !== "string" || !name || name.startsWith("$") || /\p{Cc}/u.test(name)) {
-        return warn(`invalid event name "${String(name)}" (names starting with $ are reserved)`);
-      }
-      enqueue("track", cutText(name, LIMITS.nameLength), {
-        properties: cleanProperties(properties),
-      });
-    }),
+    track: guard(
+      "track",
+      (name: unknown, properties?: Record<string, unknown>, settings?: TrackOptions) => {
+        if (typeof name !== "string" || !name || name.startsWith("$") || /\p{Cc}/u.test(name)) {
+          return warn(`invalid event name "${String(name)}" ($ is reserved)`);
+        }
+        const id = settings?.eventId;
+        // Not sent under another id: the fact would count twice, which is what the caller avoids. The
+        // ingest checks the rest of the format.
+        if (id !== undefined && !/^[\da-f-]{36}$/i.test(id)) return warn("eventId must be a UUID");
+        enqueue("track", cutText(name, LIMITS.nameLength), {
+          properties: clean(properties),
+          ...(id ? { event_id: id.toLowerCase() } : {}),
+        });
+      },
+    ),
     survey: guard("survey", (input: SurveyInput) => {
-      const channel =
-        input?.channel && (touchpointChannels as readonly string[]).includes(input.channel)
-          ? input.channel
-          : undefined;
+      const { channel, source, medium, campaign, answer, externalRef, properties } = input ?? {};
       const fields: Record<string, string> = { kind: "survey" };
-      if (channel) fields.channel = channel;
-      const given = {
-        source: input?.source,
-        medium: input?.medium,
-        campaign: input?.campaign,
-        answer: input?.answer,
-        external_ref: input?.externalRef,
-      };
+      if (channel && touchpointChannels.includes(channel)) fields.channel = channel;
+      const given = { source, medium, campaign, answer, external_ref: externalRef };
       for (const [name, value] of Object.entries(given)) {
         const text = typeof value === "string" ? value.trim() : "";
         if (text) fields[name] = text.slice(0, name === "answer" ? 500 : 200);
       }
-      if (!channel && !fields.source) return warn("survey needs a source or a channel");
+      if (!fields.channel && !fields.source) return warn("survey needs a source or a channel");
       // The touchpoint's own fields count towards the 64 properties, so they always fit.
       enqueue("track", "$touchpoint", {
         properties: {
-          ...cleanProperties(input.properties, LIMITS.propertyKeys - Object.keys(fields).length),
+          ...clean(properties, LIMITS.propertyKeys - Object.keys(fields).length),
           ...fields,
         },
       });
@@ -755,28 +836,26 @@ export function createCore<Events extends EventMap = EventMap>(
     identify: guard(
       "identify",
       (id: unknown, traits?: Record<string, unknown>, settings?: IdentifyOptions) => {
-        const value = idOf(id);
-        if (!value) return warn("identify needs a user id");
+        const value = id === null ? null : idOf(id);
+        if (value === "") return warn("identify needs a user id, or null for nobody");
+        if (userId && userId !== value) nextPerson();
         userId = value;
-        store.set(KEYS.userId, userId);
-        const identify: Partial<WireEvent> = { traits: cleanProperties(traits) };
-        const externalIds = cleanKnownExternalIds(settings?.externalIds);
-        if (externalIds) identify.external_ids = externalIds;
-        if (analytics()) enqueue("identify", "$identify", identify);
-        else pendingIdentify = identify;
+        if (!value) return;
+        store.set(KEYS.userId, value);
+        const external_ids = cleanKnownExternalIds(settings?.externalIds);
+        say("identify", { traits: clean(traits), ...(external_ids ? { external_ids } : {}) });
       },
     ),
     group: guard("group", (id: unknown, traits?: Record<string, unknown>) => {
       const value = idOf(id);
       if (!value) return warn("group needs a group id");
       groupId = value;
-      store.set(KEYS.groupId, groupId);
-      // Without consent the ingest drops the group id, so the event would say nothing.
-      if (analytics()) enqueue("group", "$group", { traits: cleanProperties(traits) });
+      store.set(KEYS.groupId, value);
+      say("group", { traits: clean(traits) });
     }),
     consent: guard("consent", (choice: "auto" | "shopify" | ConsentChoice) => {
       if (choice !== "auto" && choice !== "shopify" && (!choice || typeof choice !== "object")) {
-        return warn("consent expects 'auto', 'shopify' or { analytics, marketing }");
+        return warn("consent takes 'auto', 'shopify' or { analytics, marketing }");
       }
       if (!started) {
         // Before init the choice is kept and becomes init's own: applied after `init` started
@@ -784,10 +863,6 @@ export function createCore<Events extends EventMap = EventMap>(
         pendingConsent = choice;
         return;
       }
-      // The hook first: Shopify's answer is applied at once, and a "no" must reach it, to remove
-      // what an earlier visit left.
-      shopifyMode = choice === "shopify";
-      wireWhenShopifyComes();
       followConsent(choice);
     }),
     setLocation: guard("setLocation", (next: LocationInput | null) => {
@@ -795,63 +870,35 @@ export function createCore<Events extends EventMap = EventMap>(
         location = undefined;
         return;
       }
-      const { latitude, longitude } = next ?? {};
-      if (
-        !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude) ||
-        Math.abs(latitude) > 90 ||
-        Math.abs(longitude) > 180
-      ) {
-        return warn("setLocation expects { latitude: -90..90, longitude: -180..180 } or null");
-      }
       // Rounded here, so a precise position never leaves the device.
-      location = { latitude: twoDecimals(latitude), longitude: twoDecimals(longitude) };
-    }),
-    reset: guard("reset", () => {
-      // Logout on a shared device: the next person must not be linked to the previous one. What is
-      // recorded so far leaves under the previous ids.
-      replay?.reset();
-      userId = undefined;
-      groupId = undefined;
-      pendingIdentify = undefined;
-      location = undefined;
-      // Nor through the page: an engagement after this must not name the previous person's pageview.
-      pageEventId = undefined;
-      store.set(KEYS.userId, undefined);
-      store.set(KEYS.groupId, undefined);
-      if (analytics()) {
-        anonymousId = uuidv7();
-        store.set(KEYS.anonymousId, anonymousId);
-        announceId();
+      const latitude = degrees(next?.latitude, 90);
+      const longitude = degrees(next?.longitude, 180);
+      if (Number.isNaN(latitude + longitude)) {
+        return warn("setLocation takes { latitude, longitude } or null");
       }
+      location = { latitude, longitude };
     }),
-    flush: () => {
+    reset: guard("reset", nextPerson),
+    flush: async () => {
       try {
-        return transport?.flush().catch(() => {}) ?? Promise.resolve();
+        await transport?.flush();
       } catch {
-        return Promise.resolve();
+        // Never into the page.
       }
     },
     destroy: () => {
       if (ended) return;
       try {
-        leave?.();
+        hide();
       } catch (error) {
         warn("destroy failed", error);
       }
       ended = true;
       early.length = 0;
-      onFirstConsent = undefined;
-      clearTimeout(firstConsentTimer);
+      clearTimeout(waitTimer);
       clearTimeout(persistTimer);
       life.abort();
-      for (const stop of [
-        stopAuto,
-        stopWiring,
-        stopNavigation,
-        () => transport?.pause(),
-        () => replay?.stop(),
-      ]) {
+      for (const stop of [stopAuto, () => transport?.pause(), () => replay?.stop()]) {
         try {
           stop?.();
         } catch {

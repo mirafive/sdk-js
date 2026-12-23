@@ -1,37 +1,35 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConsentStatus } from "./consent/types";
-import { createCore, type ShopifyParts } from "./core";
+import { createCore, type ShopifyMode } from "./core";
 import { fakeHost, tick } from "./test/fake-host";
 
 const KEY = "pk_test_123";
 const HOST = "https://ingest.example";
 const GRANTED: ConsentStatus = { analytics: "granted", marketing: "granted" };
 
-/** Shopify mode's parts as a file that arrives when the test says so. */
+/** Shopify mode as a file that arrives when the test says so. */
 function lateShopify() {
   const seen = { follows: 0, stops: 0, hooked: 0, ids: [] as (string | undefined)[] };
-  const parts: ShopifyParts = {
-    follow(_host, emit) {
-      seen.follows += 1;
-      // As Shopify's adapter does: "unknown" while it looks for the API, then the API's answer.
-      emit({ analytics: "unknown", marketing: "unknown" });
-      emit(GRANTED);
-      return () => {
-        seen.stops += 1;
-      };
-    },
-    storefront() {
+  const mode: ShopifyMode = (_host, core) => {
+    seen.follows += 1;
+    if (!core.hook()) {
       seen.hooked += 1;
-      return (id) => seen.ids.push(id);
-    },
+      core.hook((id) => seen.ids.push(id));
+    }
+    // As Shopify's adapter does: "unknown" while it looks for the API, then the API's answer.
+    core.emit({ analytics: "unknown", marketing: "unknown" });
+    core.emit(GRANTED);
+    return () => {
+      seen.stops += 1;
+    };
   };
-  let arrive: (value: ShopifyParts) => void = () => {};
+  let arrive: (value: ShopifyMode) => void = () => {};
   let fail: (error: Error) => void = () => {};
   let loads = 0;
   const load = () => {
     loads += 1;
-    return new Promise<ShopifyParts>((resolve, reject) => {
+    return new Promise<ShopifyMode>((resolve, reject) => {
       arrive = resolve;
       fail = reject;
     });
@@ -40,15 +38,15 @@ function lateShopify() {
     seen,
     load,
     loads: () => loads,
-    arrive: () => arrive(parts),
+    arrive: () => arrive(mode),
     fail: () => fail(new Error("blocked")),
   };
 }
 
 const storefront = () => fakeHost({ extra: { Shopify: { routes: { root: "/" } } } });
 
-describe("Shopify mode's parts, loaded when the page asks for the mode", () => {
-  test("follow Shopify and wire the hook once they are there", async () => {
+describe("Shopify mode, loaded when the page asks for it", () => {
+  test("follows Shopify and wires the hook once it is there", async () => {
     const shopify = lateShopify();
     const fake = storefront();
     const mira = createCore({ key: KEY, host: HOST, consent: "shopify" }, fake.host, {
@@ -64,7 +62,7 @@ describe("Shopify mode's parts, loaded when the page asks for the mode", () => {
     expect(shopify.seen.ids).toEqual([mira.anonymousId]);
   });
 
-  test("arriving after the first pageview began to wait, give it Shopify's answer", async () => {
+  test("arriving after the first pageview began to wait, gives it Shopify's answer", async () => {
     const shopify = lateShopify();
     const fake = storefront();
     const mira = createCore({ key: KEY, host: HOST, consent: "shopify" }, fake.host, {
@@ -79,7 +77,7 @@ describe("Shopify mode's parts, loaded when the page asks for the mode", () => {
     ]);
   });
 
-  test("are not asked for by a page in another mode", () => {
+  test("is not asked for by a page in another mode", () => {
     const shopify = lateShopify();
     createCore({ key: KEY, host: HOST, consent: "auto" }, storefront().host, {
       shopify: shopify.load,
@@ -90,7 +88,7 @@ describe("Shopify mode's parts, loaded when the page asks for the mode", () => {
     expect(shopify.loads()).toBe(0);
   });
 
-  test("arriving after the page chose another mode, change nothing", async () => {
+  test("arriving after the page chose another mode, changes nothing", async () => {
     const shopify = lateShopify();
     const fake = storefront();
     const mira = createCore({ key: KEY, host: HOST, consent: "shopify" }, fake.host, {
@@ -104,7 +102,7 @@ describe("Shopify mode's parts, loaded when the page asks for the mode", () => {
     expect(fake.storage.data.size).toBe(0);
   });
 
-  test("that cannot be loaded leave the consent unknown: nothing is stored, events still go", async () => {
+  test("that cannot be loaded leaves the consent unknown: nothing is stored, events still go", async () => {
     const shopify = lateShopify();
     const fake = storefront();
     const mira = createCore({ key: KEY, host: HOST, consent: "shopify" }, fake.host, {
@@ -119,7 +117,7 @@ describe("Shopify mode's parts, loaded when the page asks for the mode", () => {
     expect(fake.events().every((event) => event.anonymous_id === undefined)).toBe(true);
   });
 
-  test("once there, serve a later switch back to the mode at once", async () => {
+  test("once there, serves a later switch back to it at once", async () => {
     const shopify = lateShopify();
     const mira = createCore({ key: KEY, host: HOST, consent: "shopify" }, storefront().host, {
       shopify: shopify.load,

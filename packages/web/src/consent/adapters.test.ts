@@ -110,6 +110,43 @@ describe("Google Consent Mode v2", () => {
     expect(fromDataLayer(layer)).toEqual({ analytics: "granted", marketing: "denied" });
   });
 
+  test("a default for some regions is unknown until an answer, whatever the order", () => {
+    const german = args("consent", "default", {
+      analytics_storage: "denied",
+      ad_storage: "denied",
+      ad_user_data: "denied",
+      region: ["DE", "AT", "FR"],
+    });
+    const world = args("consent", "default", {
+      analytics_storage: "granted",
+      ad_storage: "granted",
+      ad_user_data: "granted",
+    });
+    const unknown = { analytics: "unknown", marketing: "unknown" } as const;
+    expect(fromDataLayer([german, world])).toEqual(unknown);
+    expect(fromDataLayer([world, german])).toEqual(unknown);
+    // Only the regions where nobody is asked: the others are not covered by it.
+    expect(
+      fromDataLayer([args("consent", "default", { analytics_storage: "granted", region: "US" })]),
+    ).toEqual(unknown);
+    const yes = args("consent", "update", { analytics_storage: "granted" });
+    expect(fromDataLayer([german, world, yes])).toEqual({
+      analytics: "granted",
+      marketing: "unknown",
+    });
+    // One default for everyone is the site's own decision, as before.
+    expect(fromDataLayer([world])).toEqual({ analytics: "granted", marketing: "granted" });
+  });
+
+  test("a default that comes after the answer does not take it back", () => {
+    const no = args("consent", "update", { analytics_storage: "denied" });
+    const world = args("consent", "default", { analytics_storage: "granted" });
+    expect(fromDataLayer([no, world])?.analytics).toBe("denied");
+    const yes = args("consent", "update", { analytics_storage: "granted" });
+    const late = args("consent", "default", { analytics_storage: "denied" });
+    expect(fromDataLayer([yes, late])?.analytics).toBe("granted");
+  });
+
   test("no consent commands means no Consent Mode", () => {
     expect(fromDataLayer([{ event: "gtm.js" }])).toBeUndefined();
   });

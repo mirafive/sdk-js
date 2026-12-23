@@ -5,13 +5,12 @@
 import { watchNavigation } from "./autocapture";
 import { watchEngagement, watchInteractions } from "./behavior";
 import { defaultAdapters } from "./consent/auto";
-import { followShopify } from "./consent/shopify";
 import type { Host } from "./consent/types";
 import { createCore, type EventMap, type Mira, type MiraOptions } from "./core";
 import { createNoopMira } from "./noop";
 import type { HandoffFactory } from "./handoff/control";
 import type { ReplayFactory } from "./replay/control";
-import { shopifyStorefront } from "./shopify/storefront";
+import { shopifyMode } from "./shopify/mode";
 import type { SignalsFactory } from "./signals/control";
 
 export type {
@@ -22,10 +21,8 @@ export type {
   Mira,
   MiraOptions,
   SurveyInput,
+  TrackOptions,
 } from "./core";
-
-/** Shopify mode's parts, for an entry that has them at hand. */
-export const SHOPIFY = { follow: followShopify, storefront: shopifyStorefront };
 
 /** Every automatic event, for an entry that has them at hand. */
 export const CAPTURE = {
@@ -62,7 +59,7 @@ export function createMira<Events extends EventMap = EventMap>(
     signals,
     handoff,
     adapters: defaultAdapters,
-    shopify: SHOPIFY,
+    shopify: () => shopifyMode,
     capture: CAPTURE,
   });
 }

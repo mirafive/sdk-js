@@ -11,59 +11,65 @@ export function pageKey(href: string): string {
   return hash.startsWith("#/") || hash.startsWith("#!") ? href : href.slice(0, hashAt);
 }
 
+/** The same page apart from its query, in the path and in a hash route alike. Takes page keys. */
+export const samePath = (a: string, b: string) =>
+  a.replace(/\?[^#]*/g, "") === b.replace(/\?[^#]*/g, "");
+
 /** Wait after a navigation before reading the page: routers update the title after they render,
  *  and a redirect (push, then replace) collapses into one pageview. */
 const SETTLE_MS = 100;
 
-interface NavigationLike {
-  addEventListener(type: string, listener: () => void): void;
-  removeEventListener(type: string, listener: () => void): void;
-}
-
 /**
- * Calls `onNavigate` after each client-side navigation of a single-page app.
+ * Calls `onNavigate` after each client-side navigation of a single-page app, and says whether the
+ * app only replaced its current history entry.
  *
  * Prefers the Navigation API (`navigatesuccess` fires once a navigation and its route handler have
  * finished; `currententrychange` also covers `pushState`). Without it, `history.pushState` and
  * `replaceState` are wrapped and `popstate` is watched. Deduplication of same-URL calls is the
- * caller's job, because several of these signals fire for one navigation.
+ * caller's job, because several of these signals fire for one navigation. `signal` ends it all.
  */
-export function watchNavigation(host: Host, onNavigate: () => void): () => void {
+export function watchNavigation(
+  host: Host,
+  onNavigate: (replaced: boolean) => void,
+  signal?: AbortSignal,
+): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const settle = () => {
+  /** A new history entry, or a step to another one, since the last call. */
+  let moved = false;
+  const settle = (moves: boolean) => {
+    moved ||= moves;
     clearTimeout(timer);
-    timer = setTimeout(onNavigate, SETTLE_MS);
+    timer = setTimeout(() => {
+      onNavigate(!moved);
+      moved = false;
+    }, SETTLE_MS);
   };
+  signal?.addEventListener("abort", () => clearTimeout(timer));
 
-  const navigation = host.navigation as NavigationLike | undefined;
+  const navigation = host.navigation as EventTarget | undefined;
   if (navigation?.addEventListener) {
-    const events = ["navigatesuccess", "currententrychange"];
-    for (const name of events) navigation.addEventListener(name, settle);
-    return () => {
-      clearTimeout(timer);
-      for (const name of events) navigation.removeEventListener(name, settle);
-    };
+    // Only `currententrychange` says what kind it was; the other one follows it.
+    const heard = (event: Event) =>
+      settle(/push|trav/.test(String(Reflect.get(event, "navigationType"))));
+    for (const name of ["navigatesuccess", "currententrychange"]) {
+      navigation.addEventListener(name, heard, { signal });
+    }
+    return;
   }
 
   const history = host.history;
-  const methods = ["pushState", "replaceState"] as const;
-  const restore = methods.map((name) => {
+  for (const name of ["pushState", "replaceState"] as const) {
     const original = history[name];
     const wrapped = function (this: History, ...args: Parameters<History["pushState"]>) {
       const result = original.apply(this, args);
-      settle();
+      settle(name === "pushState");
       return result;
     };
     history[name] = wrapped;
-    return () => {
+    signal?.addEventListener("abort", () => {
       // Only unwrap if no other script wrapped it after us; otherwise we would cut their chain.
       if (history[name] === wrapped) history[name] = original;
-    };
-  });
-  host.addEventListener("popstate", settle);
-  return () => {
-    clearTimeout(timer);
-    for (const undo of restore) undo();
-    host.removeEventListener("popstate", settle);
-  };
+    });
+  }
+  host.addEventListener("popstate", () => settle(true), { signal });
 }

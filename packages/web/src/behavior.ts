@@ -6,38 +6,8 @@
 import type { Host } from "./consent/types";
 
 /** Paths ending in one of these are downloads. */
-export const DOWNLOAD_EXTENSIONS = [
-  "pdf",
-  "zip",
-  "dmg",
-  "exe",
-  "msi",
-  "pkg",
-  "csv",
-  "xlsx",
-  "xls",
-  "docx",
-  "doc",
-  "pptx",
-  "ppt",
-  "txt",
-  "rtf",
-  "mp3",
-  "mp4",
-  "mov",
-  "avi",
-  "wav",
-  "epub",
-  "apk",
-  "gz",
-  "tar",
-  "7z",
-  "rar",
-  "iso",
-  "json",
-  "xml",
-] as const;
-const DOWNLOADS = new Set<string>(DOWNLOAD_EXTENSIONS);
+const DOWNLOADS =
+  /^(pdf|zip|dmg|exe|msi|pkg|csv|xlsx?|docx?|pptx?|txt|rtf|mp[34]|mov|avi|wav|epub|apk|gz|tar|7z|rar|iso|json|xml)$/;
 
 /** Scroll depth is reported in these steps only, highest first. */
 const DEPTHS = [100, 75, 50, 25] as const;
@@ -182,7 +152,7 @@ export function watchInteractions(
       const extension =
         extensionOf(url.pathname) ||
         (download ? extensionOf(link.getAttribute("download") ?? "") : "");
-      if (flags.downloads && (download || DOWNLOADS.has(extension))) {
+      if (flags.downloads && (download || DOWNLOADS.test(extension))) {
         emit("$file_download", { url: bare(url), extension: extension || undefined });
         return;
       }

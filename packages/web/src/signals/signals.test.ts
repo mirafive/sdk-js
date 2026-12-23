@@ -5,7 +5,7 @@ import { SIGNAL_RULES } from "@mirafive/protocol";
 import { answeredClicks, continuesBurst, isRage, leavesByLink, type Click } from "./clicks";
 import { signalsControl, type Signals } from "./control";
 import { clickableOf, fieldOf, isStable, labelOf, selectorOf, type ElementLike } from "./element";
-import { exceptionOf, ownSite, rejectionOf, requestOf } from "./problems";
+import { exceptionOf, ownSite, rejectionOf, requestOf, watchProblems } from "./problems";
 import { clsOf, inpOf } from "./vitals";
 
 const rage = SIGNAL_RULES.rage;
@@ -200,6 +200,58 @@ describe("errors that are the site's to fix", () => {
     expect(requestOf("GET", "https://ads.example/pixel", 500, page)).toBeUndefined();
     expect(requestOf("GET", "/cart", 200, page)).toBeUndefined();
     expect(ownSite("https://www.shop.example/x", "https://shop.example/")).toBe(true);
+  });
+});
+
+/** A window whose requests all fail, and what it had before the detector. */
+function failingWindow() {
+  class Request {
+    status = 500;
+    open() {}
+    send() {}
+    addEventListener() {}
+  }
+  const win = Object.assign(new EventTarget(), {
+    location: { href: "https://shop.example/cart" },
+    fetch: () => Promise.resolve(new Response(null, { status: 500 })),
+    XMLHttpRequest: Request,
+  });
+  /** The three the detector wraps, as they are now. */
+  const wrapped = (): unknown[] => [
+    win.fetch,
+    Reflect.get(Request.prototype, "open"),
+    Reflect.get(Request.prototype, "send"),
+  ];
+  const before = wrapped();
+  const problems: string[] = [];
+  const life = new AbortController();
+  watchProblems(
+    win as unknown as Parameters<typeof watchProblems>[0],
+    (problem) => problems.push(problem.message),
+    () => {},
+    life.signal,
+  );
+  return { win, wrapped, before, problems, life };
+}
+
+describe("the page's own fetch and XMLHttpRequest", () => {
+  test("come back as they were when the instance is destroyed", () => {
+    const { win, wrapped, before, problems, life } = failingWindow();
+    for (const [index, now] of wrapped().entries()) expect(now).not.toBe(before[index]);
+    life.abort();
+    for (const [index, now] of wrapped().entries()) expect(now).toBe(before[index]);
+    // Nor is an error of the page heard after it.
+    win.dispatchEvent(Object.assign(new Event("error"), { message: "late", error: null }));
+    expect(problems).toEqual([]);
+  });
+
+  test("stay with a script that patched them later: its chain is not cut", () => {
+    const { win, life } = failingWindow();
+    const ours = win.fetch;
+    const theirs = () => ours();
+    win.fetch = theirs;
+    life.abort();
+    expect(win.fetch).toBe(theirs);
   });
 });
 

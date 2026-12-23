@@ -20,6 +20,7 @@ export interface Store {
   /** Opened on analytics consent, closed on revoke. */
   open: boolean;
   get(key: Key): string | null;
+  /** `undefined` deletes, which needs no consent. */
   set(key: Key, value: string | undefined): void;
   clear(): void;
 }
@@ -39,15 +40,11 @@ export function createStore(getStorage: () => Storage | undefined): Store {
     open: false,
     get: (key) => (store.open ? (safe((storage) => storage.getItem(key)) ?? null) : null),
     set(key, value) {
-      if (!store.open) return;
-      safe((storage) =>
-        value === undefined ? storage.removeItem(key) : storage.setItem(key, value),
-      );
+      if (value === undefined) safe((storage) => storage.removeItem(key));
+      else if (store.open) safe((storage) => storage.setItem(key, value));
     },
     clear() {
-      safe((storage) => {
-        for (const key of Object.values(KEYS)) storage.removeItem(key);
-      });
+      for (const key of Object.values(KEYS)) store.set(key, undefined);
     },
   };
   return store;

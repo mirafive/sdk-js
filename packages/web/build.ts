@@ -90,7 +90,7 @@ async function scriptFile(
   if (!code) process.exit(1);
   const bytes = new TextEncoder().encode(code);
   await Bun.write(`${dir}/dist/${naming}`, bytes);
-  return `sha384-${new Bun.CryptoHasher("sha384").update(bytes).digest("base64")}`;
+  return `sha256-${new Bun.CryptoHasher("sha256").update(bytes).digest("base64")}`;
 }
 
 // The siblings first: mira.js carries their integrity hashes, so a page that pins mira.js with
