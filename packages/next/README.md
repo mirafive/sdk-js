@@ -47,6 +47,12 @@ export function SignupButton() {
   const mira = useMira();
   return <button onClick={() => mira.track("signup_started", { plan: "pro" })}>Sign up</button>;
 }
+
+// In the layout: `null` says that nobody is signed in, `undefined` that you do not know yet.
+export function Identify({ userId }: { userId: string | null | undefined }) {
+  useIdentify(userId);
+  return null;
+}
 ```
 
 `useMira`, `useIdentify`, `useTrackOnMount` and `eventIdFor` work as in
@@ -58,17 +64,22 @@ export function SignupButton() {
 // app/api/checkout/route.ts
 import { eventIdFor, mira } from "@mirafive/next/server";
 
+import { createOrder } from "@/lib/orders"; // your own code: checks the cart and works out the price
+
 export async function POST(request: Request) {
-  const { orderId, userId, totalCents, anonymousId } = await request.json();
+  const { cart, anonymousId } = await request.json();
+  const order = await createOrder(cart);
+
+  // Who paid what comes from your own order. A request can say anything.
   mira().revenue({
-    userId,
+    userId: order.userId,
     anonymousId, // the browser's mira.anonymousId: joins the purchase to the visit
-    amount: totalCents,
-    currency: "EUR",
-    entryId: `order:${orderId}`,
-    eventId: await eventIdFor(`order:${orderId}:paid`),
+    amount: order.totalCents,
+    currency: order.currency,
+    entryId: `order:${order.id}`,
+    eventId: await eventIdFor(`order:${order.id}:paid`),
   });
-  return Response.json({ ok: true });
+  return Response.json({ orderId: order.id });
 }
 ```
 
@@ -76,6 +87,13 @@ export async function POST(request: Request) {
 `MIRAFIVE_SECRET_KEY`) and schedules a flush with `after()`, so the response never waits (once
 per request while Server Components render). It works in Route Handlers, Server Actions, Server
 Components and middleware. Options apply when the client is first made.
+
+**Pages Router:** `mira()` works in API routes and `getServerSideProps` too. Next.js has no `after()`
+there, so events leave in batches in the background. On a serverless platform send them before you
+answer: `await mira().flush()`.
+
+When MIRA FIVE cannot be reached, events wait in memory and go later, as long as the process lives
+([Outages](https://github.com/mirafive/sdk-js/tree/main/packages/node#outages)).
 
 `@mirafive/next/server` never reaches a browser bundle: its `browser` export condition gives
 browser bundlers a stub without the server client, which throws as soon as it loads ("imported in
@@ -89,12 +107,18 @@ server API (`track`, `identify`, `group`, `revenue`, `touchpoint`) is in the
 // app/api/privacy/route.ts
 import { mira } from "@mirafive/next/server";
 
-export async function DELETE(request: Request) {
-  const { customerId } = await request.json();
-  const proof = await mira().deletePerson(customerId); // { request_id, deleted, revenue_kept, … }
+import { getSession } from "@/lib/session"; // your own sign-in
+
+export async function DELETE() {
+  // Only the person who is signed in. With an id from the request, anybody could erase anybody.
+  const session = await getSession();
+  if (!session) return new Response(null, { status: 401 });
+  const proof = await mira().deletePerson(session.userId); // { request_id, deleted, revenue_kept, … }
   return Response.json({ requestId: proof.request_id });
 }
 ```
+
+For a request that reaches you by email, call it from a page that only your admins can use.
 
 Erases the person with the same effect as the dashboard's People page: events, devices, traits,
 ids in other systems and touchpoints. Revenue stays in the totals, without the person. Unlike the
@@ -131,15 +155,19 @@ package's `README.md`.
    it behind consent yourself. Call `useMira().consent({ analytics, marketing })` only for a
    banner the site built itself.
 5. **Identify:** in a client component that knows the signed-in user,
-   `useIdentify(user?.id, { plan: user?.plan })`. It identifies on sign-in and resets on
-   sign-out. The id is the app's own user id, never an email; email, name and phone go into the
-   traits, which MIRA FIVE encrypts at rest.
+   `useIdentify(isLoading ? undefined : (user?.id ?? null), { plan: user?.plan })`. It identifies on
+   sign-in and resets on sign-out. `undefined` means not known yet; pass `null` once the app knows
+   that nobody is signed in, else a sign-out that loads a new page keeps the old user. The id is
+   the app's own user id, never an email; email, name and phone go into the traits, which MIRA
+   FIVE encrypts at rest.
 6. **Events:** `useMira().track("signup_started", { plan: "pro" })` for what a person does in the
    browser. A result that must count exactly once (a sign-up, a lead, an order) is sent from the
    server, step 7. Which events count as conversions is set in MIRA FIVE, not in code.
 7. **Server:** `mira()` from `@mirafive/next/server`, only in Route Handlers, Server Actions,
    Server Components and middleware (`eventIdFor` comes from there too); it sends after the
-   response. Revenue comes only from here:
+   response. In a Pages Router API route on a serverless platform, `await mira().flush()` before
+   the answer. Revenue comes only from here, with the amount and the user from the server's own
+   order, never from the request:
    `mira().revenue({ userId, anonymousId, amount: 1999, currency: "EUR", entryId: "stripe:in_123",
    eventId: await eventIdFor("order:123:paid") })`.
 8. **Check:** `await mira().checkConnection()` in a server route answers `{ key: "secret" }` or

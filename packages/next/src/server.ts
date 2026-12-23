@@ -13,8 +13,10 @@ import { Mira, type EventMap, type MiraOptions } from "@mirafive/node";
  * }
  * ```
  */
-import { after } from "next/server";
-import { cache } from "react";
+// By its file name: the Pages Router loads packages as native ES modules, and `next` has no
+// `exports` that would resolve `next/server` for them.
+import { after } from "next/server.js";
+import * as React from "react";
 
 export {
   eventIdFor,
@@ -40,8 +42,10 @@ if (typeof window !== "undefined") {
 let client: Mira | undefined;
 
 // React's cache is per request while Server Components render, so a page that calls mira() in
-// many components schedules one flush. Elsewhere it does not memoize, and each call schedules
-// its own: a flush with nothing queued sends nothing.
+// many components schedules one flush. Elsewhere, and on React 18 (Pages Router), which has none,
+// each call schedules its own: a flush with nothing queued sends nothing.
+type Memoize = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => void;
+const cache: Memoize = Reflect.get(React, "cache") ?? ((action) => action);
 const flushAfterResponse = cache((instance: Mira): void => {
   try {
     after(() => instance.flush());

@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 
 const scheduled: (() => unknown)[] = [];
 let insideRequest = true;
-void mock.module("next/server", () => ({
+void mock.module("next/server.js", () => ({
   after: (task: () => unknown) => {
     if (!insideRequest) throw new Error("`after` was called outside a request scope");
     scheduled.push(task);
