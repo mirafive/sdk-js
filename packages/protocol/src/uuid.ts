@@ -9,17 +9,14 @@
 let lastMs = 0;
 let counter = 0;
 
-const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+const hex = (value: number, digits = 4) => value.toString(16).padStart(digits, "0");
 
 export function uuidv7(now: number = Date.now()): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-
+  const [variant = 0, a = 0, b = 0, c = 0, first = 0] = crypto.getRandomValues(new Uint16Array(5));
   if (now > lastMs) {
     lastMs = now;
     // Start each millisecond at a random point in the lower half, so there is room to count up.
-    counter = ((bytes[6]! & 0x07) << 8) | bytes[7]!;
+    counter = first & 0x7ff;
   } else {
     counter += 1;
     if (counter > 0xfff) {
@@ -27,17 +24,6 @@ export function uuidv7(now: number = Date.now()): string {
       counter = 0;
     }
   }
-
-  // 48-bit timestamp, big-endian. Division instead of bit shifts: shifts are 32-bit in JavaScript.
-  let ms = lastMs;
-  for (let index = 5; index >= 0; index -= 1) {
-    bytes[index] = ms % 256;
-    ms = Math.floor(ms / 256);
-  }
-  bytes[6] = 0x70 | (counter >> 8);
-  bytes[7] = counter & 0xff;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-
-  const value = hex(bytes);
-  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+  const time = hex(lastMs, 12);
+  return `${time.slice(0, 8)}-${time.slice(8)}-${hex(0x7000 | counter)}-${hex(0x8000 | (variant & 0x3fff))}-${hex(a)}${hex(b)}${hex(c)}`;
 }

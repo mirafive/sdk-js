@@ -27,6 +27,8 @@ export const LIMITS = {
   maxMinor: 1e15,
   /** Events older than this are rejected unless they come with a secret key (backfills). */
   maxClientAgeDays: 7,
+  /** A larger request body, in UTF-8 bytes, is refused whole. */
+  bodyBytes: 512 * 1024,
 } as const;
 
 /** Event names MIRA defines. Your own event names must not start with `$`. */

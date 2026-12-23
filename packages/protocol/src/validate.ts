@@ -439,6 +439,8 @@ export function validateEvent(value: unknown, path = ""): Issue[] {
   return issues;
 }
 
+const kib = (bytes: number) => `${Math.ceil(bytes / 1024)} KiB`;
+
 /**
  * Problems with the batch envelope (key, sent_at, stream, seq, 1 to 100 events) and with each
  * event. The ingest rejects a bad envelope as a whole and a bad event on its own.
@@ -461,5 +463,15 @@ export function validateBatch(value: unknown): Issue[] {
     issues.push({ path: "events", message: `1 to ${LIMITS.eventsPerBatch} events per batch` });
   }
   events.forEach((item, index) => issues.push(...validateEvent(item, join("events", index))));
+  // The ingest refuses the whole body by its size; only a batch that is fine otherwise is weighed.
+  if (!issues.length) {
+    const size = new TextEncoder().encode(JSON.stringify(value)).length;
+    if (size > LIMITS.bodyBytes) {
+      issues.push({
+        path: "",
+        message: `a batch is at most ${kib(LIMITS.bodyBytes)}, this one has ${kib(size)}`,
+      });
+    }
+  }
   return issues;
 }

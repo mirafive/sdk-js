@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.9.0 — 2026-12-23
+
+### Added
+
+- `LIMITS.bodyBytes`: the most one request to `/v1/batch` may weigh, 512 KiB. `validateBatch` and
+  `mirafive-validate` report a batch over it, which the ingest refuses whole.
+- `cleanProperties(input, maxKeys, onDropped)`: `onDropped` hears the key of each list that holds
+  objects. The wire has no place for them, so they are left out, until now without a word.
+
 ## 2.8.2
 
 ### Added

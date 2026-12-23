@@ -136,3 +136,22 @@ test("isDateTime needs seconds and an offset", () => {
   expect(isDateTime("2026-11-08T12:00:00")).toBe(false);
   expect(isDateTime("2026-02-30T12:00:00Z")).toBe(false);
 });
+
+/** A batch of events with 60 properties each. */
+const large = (count: number, text: string) => ({
+  events: Array.from({ length: count }, () => ({
+    event_id: "2f1c1c1e-9a3b-8c4d-8e5f-0123456789ab",
+    type: "track",
+    event: "large",
+    properties: Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`k${index}`, text])),
+  })),
+});
+
+test("a batch over the ingest's body limit is refused, by its UTF-8 bytes", () => {
+  expect(validateBatch(large(4, "x".repeat(2_048)))).toEqual([]);
+  expect(validateBatch(large(5, "x".repeat(2_048)))).toEqual([
+    { path: "", message: "a batch is at most 512 KiB, this one has 604 KiB" },
+  ]);
+  // As many characters as the first one, twice the bytes.
+  expect(validateBatch(large(4, "ü".repeat(2_048)))).toHaveLength(1);
+});

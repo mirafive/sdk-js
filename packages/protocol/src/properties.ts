@@ -40,9 +40,14 @@ function scalar(value: unknown): Scalar | undefined {
  * rejects the whole event on a violation, so trimming here keeps the rest of the data.
  *
  * `maxKeys` is lower than 64 when the caller adds properties of its own (a touchpoint's fields),
- * so the event still fits.
+ * so the event still fits. `onDropped` hears the key of a list that held objects or lists: the wire
+ * has no place for them, and `items: [{ … }]` would otherwise become an empty list without a word.
  */
-export function cleanProperties(input: unknown, maxKeys: number = LIMITS.propertyKeys): Properties {
+export function cleanProperties(
+  input: unknown,
+  maxKeys: number = LIMITS.propertyKeys,
+  onDropped?: (key: string) => void,
+): Properties {
   const output: Properties = {};
   // NaN or more than 64 is 64.
   const limit = maxKeys < LIMITS.propertyKeys ? maxKeys : LIMITS.propertyKeys;
@@ -60,6 +65,9 @@ export function cleanProperties(input: unknown, maxKeys: number = LIMITS.propert
           .filter(
             (entry): entry is string | number | boolean => entry !== undefined && entry !== null,
           );
+        if (item.some((entry) => typeof entry === "object" && scalar(entry) === undefined)) {
+          onDropped?.(key);
+        }
         output[key] = list.slice(0, MAX_ARRAY);
         count += 1;
         continue;
