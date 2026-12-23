@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.3.0 — 2026-12-23
+
+### Added
+
+- `useIdentify(null)` says that nobody is signed in, also after a sign-out that loaded a new page
+  (`@mirafive/react` 2.2.0).
+
+### Changed
+
+- Requires `@mirafive/node` 2.6.0, which keeps events in an outage, and `@mirafive/react` 2.2.0.
+- The README's checkout takes the amount and the user from the server's own order, and its erasure
+  function erases only the person who is signed in. The old examples trusted the request: if you
+  copied them, change your function.
+
+### Fixed
+
+- Two middlewares that differ only in `flushDeadlineMs` or `maxRetryAfterMs` shared one client with the
+  settings of the first.
+
 ## 2.2.1 — 2026-11-30
 
 ### Added

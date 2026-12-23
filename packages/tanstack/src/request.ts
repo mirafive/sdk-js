@@ -6,16 +6,12 @@ const clients = new Map<string, Promise<Mira>>();
 
 /** The process's client for these options, made on first use. */
 export function sharedClient(options: MiraOptions): Promise<Mira> {
-  const { secretKey, host, enabled, flushAt, flushIntervalMs, maxRetries, timeoutMs } = options;
-  const id = JSON.stringify([
-    secretKey,
-    host,
-    enabled,
-    flushAt,
-    flushIntervalMs,
-    maxRetries,
-    timeoutMs,
-  ]);
+  // Every setting there is, so one added later cannot be forgotten here.
+  const id = JSON.stringify(
+    Object.entries(options)
+      .filter(([, value]) => value !== undefined && typeof value !== "function")
+      .toSorted(([a], [b]) => a.localeCompare(b)),
+  );
   let client = clients.get(id);
   if (!client) {
     // Imported on first use: `start.ts` is also bundled for the browser, the server SDK is not.

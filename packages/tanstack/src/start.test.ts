@@ -107,6 +107,18 @@ describe("shared clients", () => {
     expect(await sharedClient({ enabled: false, timeoutMs: 1_000 })).not.toBe(first);
   });
 
+  test("every setting counts, however it is written", async () => {
+    const first = await sharedClient({ enabled: false, flushAt: 20 });
+    expect(await sharedClient({ flushAt: 20, host: undefined, enabled: false })).toBe(first);
+    const slow = await sharedClient({ enabled: false, flushAt: 20, flushDeadlineMs: 5_000 });
+    expect(slow).not.toBe(first);
+    expect(await sharedClient({ enabled: false, flushAt: 20, maxRetryAfterMs: 5_000 })).not.toBe(
+      first,
+    );
+    // Functions are those of the first call with these settings.
+    expect(await sharedClient({ enabled: false, flushAt: 20, onError: () => {} })).toBe(first);
+  });
+
   test("miraMiddleware is TanStack Start request middleware", () => {
     expect(typeof Reflect.get(miraMiddleware().options, "server")).toBe("function");
   });

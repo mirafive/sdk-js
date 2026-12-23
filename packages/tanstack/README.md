@@ -40,8 +40,8 @@ props win over them. Route changes are pageviews automatically. `useMira`, `useI
 ## Server (TanStack Start)
 
 ```ts
-import { miraMiddleware } from "@mirafive/tanstack/start";
 // src/start.ts
+import { miraMiddleware } from "@mirafive/tanstack/start";
 import { createStart } from "@tanstack/react-start";
 
 export const startInstance = createStart(() => ({
@@ -49,16 +49,32 @@ export const startInstance = createStart(() => ({
 }));
 ```
 
+The router plugin registers `startInstance` in `routeTree.gen.ts` when the dev server or a build runs;
+from then on `context.mira` has its type.
+
 ```ts
 // a server function
-export const checkout = createServerFn({ method: "POST" }).handler(async ({ context, data }) => {
-  context.mira.revenue({
-    userId: data.userId,
-    amount: data.totalCents,
-    currency: "EUR",
-    entryId: `order:${data.orderId}`,
+import { eventIdFor } from "@mirafive/tanstack/start";
+import { createServerFn } from "@tanstack/react-start";
+
+import { createOrder, type Cart } from "../orders"; // your own code: works out the price
+
+export const checkout = createServerFn({ method: "POST" })
+  .validator((input: { cart: Cart; anonymousId?: string }) => input)
+  .handler(async ({ context, data }) => {
+    const order = await createOrder(data.cart);
+
+    // Who paid what comes from your own order. A request can say anything.
+    context.mira.revenue({
+      userId: order.userId,
+      anonymousId: data.anonymousId, // the browser's mira.anonymousId: joins the purchase to the visit
+      amount: order.totalCents,
+      currency: order.currency,
+      entryId: `order:${order.id}`,
+      eventId: await eventIdFor(`order:${order.id}:paid`),
+    });
+    return { orderId: order.id };
   });
-});
 ```
 
 `miraMiddleware(options?)` takes every `@mirafive/node` option (the secret key defaults to
@@ -71,17 +87,27 @@ export const checkout = createServerFn({ method: "POST" }).handler(async ({ cont
 - **Long-running server** (Node, Bun): leave `waitUntil` out. Events go in batches, when 50 are
   waiting (`flushAt`) or every 2 seconds (`flushIntervalMs`).
 
+When MIRA FIVE cannot be reached, events wait in memory and go later, as long as the process lives
+([Outages](https://github.com/mirafive/sdk-js/tree/main/packages/node#outages)).
+
 `@mirafive/tanstack/start` also exports `eventIdFor` and `MiraError`.
 
 ### Erasing a person (GDPR Art. 17)
 
 ```ts
 // a server function
-export const erasePerson = createServerFn({ method: "POST" }).handler(async ({ context, data }) => {
-  const proof = await context.mira.deletePerson(data.customerId); // { request_id, deleted, … }
+import { getSession } from "../session"; // your own sign-in
+
+export const eraseMe = createServerFn({ method: "POST" }).handler(async ({ context }) => {
+  // Only the person who is signed in. With an id from the request, anybody could erase anybody.
+  const session = await getSession();
+  if (!session) throw new Error("not signed in");
+  const proof = await context.mira.deletePerson(session.userId); // { request_id, deleted, … }
   return { requestId: proof.request_id };
 });
 ```
+
+For a request that reaches you by email, call it from a page that only your admins can use.
 
 Erases the person with the same effect as the dashboard's People page: events, devices, traits,
 ids in other systems and touchpoints. Revenue stays in the totals, without the person. Unlike the
@@ -117,16 +143,19 @@ option and the full API are in this package's `README.md`.
    it behind consent yourself. Call `useMira().consent({ analytics, marketing })` only for a
    banner the site built itself.
 5. **Identify:** in a component that knows the signed-in user,
-   `useIdentify(user?.id, { plan: user?.plan })`. It identifies on sign-in and resets on
-   sign-out. The id is the app's own user id, never an email; email, name and phone go into the
-   traits, which MIRA FIVE encrypts at rest.
+   `useIdentify(isLoading ? undefined : (user?.id ?? null), { plan: user?.plan })`. It identifies on
+   sign-in and resets on sign-out. `undefined` means not known yet; pass `null` once the app knows
+   that nobody is signed in, else a sign-out that loads a new page keeps the old user. The id is
+   the app's own user id, never an email; email, name and phone go into the traits, which MIRA
+   FIVE encrypts at rest.
 6. **Events:** `useMira().track("signup_started", { plan: "pro" })` for what a person does in the
    browser. A result that must count exactly once (a sign-up, a lead, an order) is sent from the
    server, step 7. Which events count as conversions is set in MIRA FIVE, not in code.
 7. **Server:** in `src/start.ts` add `miraMiddleware()` from `@mirafive/tanstack/start` to
    `requestMiddleware` of `createStart`; server functions and routes then have `context.mira`.
    On Cloudflare, Vercel or Netlify pass the platform's `waitUntil`:
-   `miraMiddleware({ waitUntil })`; on Node or Bun leave it out. Revenue comes only from here:
+   `miraMiddleware({ waitUntil })`; on Node or Bun leave it out. Revenue comes only from here, with
+   the amount and the user from the server's own order, never from the request:
    `context.mira.revenue({ userId, anonymousId, amount: 1999, currency: "EUR",
    entryId: "stripe:in_123", eventId: await eventIdFor("order:123:paid") })`; `eventIdFor` is
    exported by `@mirafive/tanstack/start`.
