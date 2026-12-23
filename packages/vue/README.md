@@ -29,13 +29,13 @@ createApp(App)
 import { useIdentify, useMira, useTrackOnMount } from "@mirafive/vue";
 
 const mira = useMira();
-const session = useSession();
+const { user, loading } = useSession(); // your own auth
 useTrackOnMount("pricing_viewed");
-// Identifies on sign-in, resets on sign-out.
 useIdentify(
-  () => session.value?.user.id,
-  () => ({ plan: session.value?.user.plan }),
-  () => ({ externalIds: { stripe_customer: session.value?.user.stripeId } }),
+  // undefined while you do not know yet, null when nobody is signed in.
+  () => (loading.value ? undefined : (user.value?.id ?? null)),
+  () => ({ plan: user.value?.plan }),
+  () => ({ externalIds: { stripe_customer: user.value?.stripeId } }),
 );
 </script>
 
@@ -45,16 +45,19 @@ useIdentify(
 </template>
 ```
 
+The `null` matters after a sign-out that loads a new page: without it the page keeps the person who
+was signed in, and whoever uses that device next counts as them.
+
 ## API
 
-| Export                                    | What it does                                                                                                                                                                                                                                                                                                       |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `createMiraPlugin(options \| { client })` | The plugin. Takes every `@mirafive/web` option (`key`, `host`, `consent`, `autocapture`, `adapters`, `debug`), or a client you made with `createMira()`. The client starts in the browser, once per page; a later plugin with another key gets the same client (with Vue's development build the console says so). |
-| `useMira<Events>()`                       | The client. On a server or without the plugin, a stand-in that does nothing.                                                                                                                                                                                                                                       |
-| `useIdentify(userId, traits?, options?)`  | Refs or getters. `identify` when the id appears or changes, `reset` when it goes away. `options.externalIds` links the person's ids in other systems (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`).                                                                          |
-| `useTrackOnMount(name, properties?)`      | One event when the component is mounted (in the browser). `$non_interaction: true` marks an event the person did not cause.                                                                                                                                                                                        |
-| `eventIdFor(key)`                         | A stable event id for a business key (`await eventIdFor("order:123:paid")`), the same in every SDK.                                                                                                                                                                                                                |
-| `$mira`                                   | The client in templates.                                                                                                                                                                                                                                                                                           |
+| Export                                    | What it does                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMiraPlugin(options \| { client })` | The plugin. Takes every `@mirafive/web` option (`key`, `host`, `consent`, `autocapture`, `adapters`, `debug`), or a client you made with `createMira()`. The client starts in the browser, once per page; a later plugin with another key gets the same client (with Vue's development build the console says so).                             |
+| `useMira<Events>()`                       | The client. On a server or without the plugin, a stand-in that does nothing.                                                                                                                                                                                                                                                                   |
+| `useIdentify(userId, traits?, options?)`  | Refs or getters. `identify` when the id appears or changes, `reset` when it goes away, `identify(null)` for `null` (nobody is signed in). `undefined` means not known yet and does nothing. `options.externalIds` links the person's ids in other systems (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`). |
+| `useTrackOnMount(name, properties?)`      | One event when the component is mounted (in the browser). `$non_interaction: true` marks an event the person did not cause.                                                                                                                                                                                                                    |
+| `eventIdFor(key)`                         | A stable event id for a business key (`await eventIdFor("order:123:paid")`), the same in every SDK.                                                                                                                                                                                                                                            |
+| `$mira`                                   | The client in templates.                                                                                                                                                                                                                                                                                                                       |
 
 ## For AI coding assistants
 
@@ -83,9 +86,11 @@ the rules that hold for every MIRA FIVE SDK. Every option and the full API are i
    it behind consent yourself. Call `useMira().consent({ analytics, marketing })` only for a
    banner the site built itself.
 5. **Identify:** in a component that knows the signed-in user, pass getters:
-   `useIdentify(() => user.value?.id, () => ({ plan: user.value?.plan }))`. It identifies on
-   sign-in and resets on sign-out. The id is the app's own user id, never an email; email, name
-   and phone go into the traits, which MIRA FIVE encrypts at rest.
+   `useIdentify(() => (loading.value ? undefined : (user.value?.id ?? null)), () => ({ plan:
+   user.value?.plan }))`. It identifies on sign-in and resets on sign-out. `undefined` means not
+   known yet; return `null` once the app knows that nobody is signed in, else a sign-out that
+   loads a new page keeps the old user. The id is the app's own user id, never an email; email,
+   name and phone go into the traits, which MIRA FIVE encrypts at rest.
 6. **Events:** `useMira().track("signup_started", { plan: "pro" })`, or `$mira.track(...)` in a
    template, for what a person does in the browser; `useTrackOnMount("pricing_viewed")` for a
    view. A result that must count exactly once (a sign-up, a lead, an order) is sent from the

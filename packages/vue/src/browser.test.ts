@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 
 import * as web from "@mirafive/web";
-import { createRenderer, defineComponent, h } from "vue";
+import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 
 const calls: string[] = [];
 void mock.module("@mirafive/web", () => ({
@@ -58,6 +58,38 @@ function keyOf(key: string) {
   createApp(Page).use(createMiraPlugin({ key })).mount({ children: [] });
   return seen;
 }
+
+test("useIdentify tells a signed-out page from one whose session still loads", async () => {
+  const said: string[] = [];
+  const client = {
+    ...web.createNoopMira(),
+    identify: (id: string | null) => void said.push(`identify:${id}`),
+    reset: () => void said.push("reset"),
+  };
+  const user = ref<string | null>();
+  const Page = defineComponent(() => {
+    useIdentify(user);
+    return () => null;
+  });
+  const app = createApp(Page).use(createMiraPlugin({ client }));
+  app.mount({ children: [] });
+  // The session loads: nobody knows yet, so nothing is said.
+  expect(said).toEqual([]);
+  const say = async (next: string | null | undefined) => {
+    user.value = next;
+    await nextTick();
+  };
+  // The page is for nobody, after a logout that loaded it: whoever was stored is signed out.
+  await say(null);
+  expect(said).toEqual(["identify:null"]);
+  await say("alice");
+  // A logout on this page, whichever way the app says it.
+  await say(null);
+  await say("bob");
+  await say(undefined);
+  expect(said).toEqual(["identify:null", "identify:alice", "reset", "identify:bob", "reset"]);
+  app.unmount();
+});
 
 describe("@mirafive/vue in the browser", () => {
   test("useTrackOnMount sends once on mount, useIdentify passes external ids", () => {

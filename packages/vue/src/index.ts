@@ -38,6 +38,7 @@ export type {
   Mira,
   MiraOptions,
   SurveyInput,
+  TrackOptions,
 } from "@mirafive/web";
 export { eventIdFor } from "@mirafive/web";
 
@@ -121,12 +122,14 @@ export function useTrackOnMount(name: string, properties?: Record<string, unknow
 
 /**
  * Keeps MIRA FIVE in step with your auth state: identifies when the user id appears or changes,
- * resets when it goes away (sign-out), so a shared device starts fresh. `options.externalIds`
- * links the person's ids in other systems (Stripe, RevenueCat).
+ * resets when it goes away (sign-out), so a shared device starts fresh. `null` says that nobody is
+ * signed in, which also counts after a sign-out that loaded a new page; `undefined` that your
+ * session is still loading. `options.externalIds` links the person's ids in other systems (Stripe,
+ * RevenueCat).
  *
  * ```ts
  * useIdentify(
- *   () => session.value?.user.id,
+ *   () => (pending.value ? undefined : (session.value?.user.id ?? null)),
  *   () => ({ plan: session.value?.user.plan }),
  *   () => ({ externalIds: { stripe_customer: session.value?.user.stripeId } }),
  * );
@@ -139,10 +142,11 @@ export function useIdentify(
 ): void {
   const mira = useMira();
   watch(
-    () => toValue(userId) ?? undefined,
+    () => toValue(userId),
     (id, previous) => {
       if (id) mira.identify(id, toValue(traits), toValue(options));
       else if (previous) mira.reset();
+      else if (id === null) mira.identify(null);
     },
     { immediate: true },
   );
