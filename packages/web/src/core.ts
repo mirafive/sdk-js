@@ -634,7 +634,7 @@ export function createCore<Events extends EventMap = EventMap>(
     };
     const mode = shopify ?? parts.shopify?.();
     if (mode instanceof Promise) {
-      mode.then(begin).catch((error: unknown) => warn("Shopify mode could not be loaded", error));
+      mode.then(begin).catch((error: unknown) => warn("Shopify mode did not load", error));
     } else if (mode) begin(mode);
     return () => {
       live = false;
@@ -676,12 +676,12 @@ export function createCore<Events extends EventMap = EventMap>(
   }
 
   function start(settings: MiraOptions) {
-    if (started) return warn("init called twice; the first options stay");
+    if (started) return warn("init called twice");
     if (!settings?.key) return warn("init needs the project's public key");
     if (settings.key.startsWith("mira_sk_")) {
       // Always loud, not only in debug: a secret key in a page is a leak to fix now.
       console.error(
-        "MIRA FIVE: a secret key (mira_sk_…) must never be in a web page. Rotate it in the dashboard and use the public key (mira_pk_…). Nothing is sent.",
+        "MIRA FIVE: a secret key (mira_sk_…) must never be in a web page. Rotate it and use the public key (mira_pk_…).",
       );
       return;
     }
@@ -837,7 +837,7 @@ export function createCore<Events extends EventMap = EventMap>(
       "identify",
       (id: unknown, traits?: Record<string, unknown>, settings?: IdentifyOptions) => {
         const value = id === null ? null : idOf(id);
-        if (value === "") return warn("identify needs a user id, or null for nobody");
+        if (value === "") return warn("identify needs a user id or null");
         if (userId && userId !== value) nextPerson();
         userId = value;
         if (!value) return;

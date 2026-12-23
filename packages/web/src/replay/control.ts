@@ -95,7 +95,7 @@ export const replayControl =
           full.consent(true);
           if (last !== undefined) full.answer(last);
         })
-        .catch((error: unknown) => environment.warn("the recorder could not be loaded", error)));
+        .catch((error: unknown) => environment.warn("the recorder did not load", error)));
 
     const forget = () => {
       try {
