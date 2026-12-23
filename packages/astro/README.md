@@ -60,6 +60,9 @@ once.
 </script>
 ```
 
+On a page that is rendered for a signed-in user call `mira.identify(userId)`, and on one where nobody
+is signed in `mira.identify(null)`: without it a sign-out that loads a new page keeps the old user.
+
 `mira` is the page's one client, with the full [`@mirafive/web` API](https://github.com/mirafive/sdk-js/tree/main/packages/web#api).
 In code that runs during server rendering it is a stand-in that does nothing.
 
@@ -98,8 +101,10 @@ package's `README.md`.
    it behind consent yourself. Call `mira.consent({ analytics, marketing })` only for a banner the
    site built itself.
 5. **Identify:** in a page script, after sign-in, `mira.identify("user_42", { plan: "pro" })`, and
-   `mira.reset()` on sign-out; `mira` is imported in step 6. The id is the site's own user id,
-   never an email; email, name and phone go into the traits, which MIRA FIVE encrypts at rest.
+   `mira.reset()` on sign-out; `mira` is imported in step 6. Where a sign-out loads a new page,
+   call `mira.identify(null)` on pages on which nobody is signed in, else the next person on the
+   device counts as the one before. The id is the site's own user id, never an email; email, name
+   and phone go into the traits, which MIRA FIVE encrypts at rest.
 6. **Events:** in a `<script>` of a component or page, `import { mira } from
    "@mirafive/astro/client"`, then `mira.track("signup_started", { plan: "pro" })` for what a
    person does in the browser. A result that must count exactly once (a sign-up, a lead, an

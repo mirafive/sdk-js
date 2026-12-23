@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.2.0 — 2026-12-23
+
+### Added
+
+- Everything new in `@mirafive/web` 2.8.0, on `mira` from `@mirafive/astro/client`:
+  `mira.identify(null)` on pages where nobody is signed in, and
+  `mira.track(name, properties, { eventId })`.
+
+### Changed
+
+- Requires `@mirafive/web` 2.8.0.
+
 ## 2.1.1 — 2026-11-30
 
 ### Added
