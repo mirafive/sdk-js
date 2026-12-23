@@ -24,7 +24,8 @@ back sends nothing.
 5. **Setup file:** create `convex/mira.ts` as the README's "Setup" shows: `export const mira:
    MiraConvex = new MiraConvex(internal.mira.deliver)` (the `: MiraConvex` annotation is
    required) and `export const deliver = internalAction(...)` whose handler returns
-   `mira.deliver(events)`.
+   `mira.deliver(events, ctx)`. The `ctx` is what lets it try again during an outage; where an
+   older setup calls `mira.deliver(events)`, add it.
 6. **Identify and events:** inside a mutation, `await mira.identify(ctx, { userId: "user_42",
    traits: { plan: "pro" } })` and `await mira.track(ctx, { event: "report_exported", userId })`.
    The id is the app's own user id, never an email; email, name and phone go into the traits,
@@ -34,8 +35,8 @@ back sends nothing.
    entryId: "stripe:in_123", dedupeKey: "order:123:paid" })`. `dedupeKey` becomes the event id, so
    a retried mutation counts once.
 8. **Check:** run the mutation once and read the delivery action's result: `mira.deliver` answers
-   `{ sent, failed, errors }` and never throws, so `sent: 1, failed: 0` means MIRA FIVE accepted
-   the event. Problems also arrive in `new MiraConvex(ref, { onError })`. MIRA FIVE then shows the
+   `{ sent, failed, rescheduled, errors }` and never throws, so `sent: 1, failed: 0` means MIRA FIVE
+   accepted the event. Problems also arrive in `new MiraConvex(ref, { onError })`. MIRA FIVE then shows the
    source receiving: Sources in the dashboard, or `get_source_health` through MIRA FIVE's MCP
    server.
 

@@ -4,7 +4,9 @@ import { validateEvent } from "@mirafive/protocol";
 
 import type { Fetch } from "@mirafive/node";
 
-import { eventIdFor, MiraConvex, type MiraEvent, type SchedulerCtx } from "./index";
+import { eventIdFor, MiraConvex, type MiraError, type MiraEvent, type SchedulerCtx } from "./index";
+
+const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A fake ingest that keeps what it received and answers 202, rejecting the given indexes. */
 function fakeFetch(options: { rejected?: number[]; status?: number } = {}) {
@@ -63,8 +65,11 @@ describe("MiraConvex", () => {
       event: "order_paid",
       userId: "u1",
       timestamp: "1970-01-01T00:00:00.000Z",
+      eventId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
     expect(scheduled[1]?.args.events[0]).not.toHaveProperty("product");
+    // The dedupe key is the id.
+    expect(scheduled[1]?.args.events[0]).not.toHaveProperty("eventId");
   });
 
   test("retract schedules the withdrawn id, without a reason when none is given", async () => {
@@ -148,6 +153,7 @@ describe("MiraConvex", () => {
     expect(result).toEqual({
       sent: 1,
       failed: 1,
+      rescheduled: 0,
       errors: ["MIRA FIVE: unknown method: nope"],
     });
   });
@@ -231,6 +237,135 @@ describe("MiraConvex", () => {
     const result = await mira.deliver([{ method: "track", event: "x" }]);
     expect(result.failed).toBe(1);
     expect(result.errors[0]).toContain("MIRAFIVE_SECRET_KEY");
+  });
+});
+
+/** Answers 503 while `down`. */
+function outage() {
+  const state = { down: true, events: [] as Record<string, any>[] };
+  const fetch: Fetch = async (_url, init) => {
+    if (state.down) return new Response("{}", { status: 503 });
+    const body = JSON.parse(typeof init.body === "string" ? init.body : "{}");
+    state.events.push(...body.events);
+    return Response.json({ accepted: 1, duplicates: 0, rejected: [] }, { status: 202 });
+  };
+  return { state, fetch };
+}
+
+describe("an ingest that is down", () => {
+  const order = { amount: 1999, currency: "EUR", entryId: "order:9" } as const;
+  /** No waits between the attempts of one delivery. */
+  const quick = { ...options, maxRetries: 0 };
+
+  test("loses no order: the delivery is scheduled again, with the same id and time", async () => {
+    const { ctx, scheduled } = fakeCtx();
+    const { state, fetch } = outage();
+    const errors: MiraError[] = [];
+    const mira = new MiraConvex(DELIVER, { ...quick, fetch, onError: (e) => errors.push(e) });
+    await mira.revenue(ctx, order);
+    const [first] = scheduled;
+    expect(await mira.deliver(first!.args.events, ctx)).toEqual({
+      sent: 0,
+      failed: 0,
+      rescheduled: 1,
+      errors: [],
+    });
+    expect(errors.map((error) => [error.code, error.eventIds.length])).toEqual([
+      ["unavailable", 1],
+    ]);
+    const again = scheduled[1]!;
+    expect(again.fn).toBe(DELIVER);
+    expect(again.delay).toBeGreaterThan(5_000);
+
+    await tick(5);
+    state.down = false;
+    expect(await mira.deliver(again.args.events, ctx)).toMatchObject({ sent: 1, rescheduled: 0 });
+    expect(state.events).toHaveLength(1);
+    expect(state.events[0]).toMatchObject({
+      event_id: Reflect.get(first!.args.events[0]!, "eventId"),
+      timestamp: Reflect.get(first!.args.events[0]!, "timestamp"),
+      revenue: { entry_id: "order:9" },
+    });
+    expect(validateEvent(state.events[0])).toEqual([]);
+  });
+
+  test("a delivery that runs twice counts once: ids and times are made when it is scheduled", async () => {
+    const { ctx, scheduled } = fakeCtx();
+    const fake = fakeFetch();
+    const mira = new MiraConvex(DELIVER, { ...options, fetch: fake.fetch });
+    await mira.track(ctx, { event: "report_exported", userId: "u1" });
+    const events = scheduled[0]!.args.events;
+    await mira.deliver(events);
+    await tick(5);
+    await mira.deliver(events);
+    const [one, two] = fake.events;
+    expect(two?.event_id).toBe(one?.event_id);
+    expect(two?.timestamp).toBe(one?.timestamp);
+  });
+
+  test("only what is left is scheduled again, later and later, for about a day", async () => {
+    const { ctx, scheduled } = fakeCtx();
+    let calls = 0;
+    const fetch: Fetch = async () => {
+      calls += 1;
+      return Response.json({ accepted: 1, rejected: [] }, { status: calls === 1 ? 202 : 503 });
+    };
+    const errors: MiraError[] = [];
+    const mira = new MiraConvex(DELIVER, { ...quick, fetch, onError: (e) => errors.push(e) });
+    const events: MiraEvent[] = Array.from({ length: 150 }, (_, index) => ({
+      method: "track",
+      event: `e${index}`,
+    }));
+    events.push({ method: "track", event: "$refused" });
+    expect(await mira.deliver(events, ctx)).toMatchObject({
+      sent: 100,
+      failed: 1,
+      rescheduled: 50,
+    });
+    const left = scheduled[0]!.args.events;
+    expect(left.map((event) => Reflect.get(event, "event"))).toEqual(
+      Array.from({ length: 50 }, (_, index) => `e${100 + index}`),
+    );
+
+    let waited = scheduled[0]!.delay;
+    let last: Awaited<ReturnType<typeof mira.deliver>> | undefined;
+    for (let round = 1; scheduled.length === round; round += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one delivery after the other
+      last = await mira.deliver(scheduled[round - 1]!.args.events, ctx);
+      waited += scheduled[round]?.delay ?? 0;
+    }
+    expect(waited).toBeGreaterThan(12 * 3_600_000);
+    expect(waited).toBeLessThan(48 * 3_600_000);
+    // Finally lost, and said so.
+    expect(last).toMatchObject({ sent: 0, failed: 50, rescheduled: 0 });
+    expect(last?.errors).toHaveLength(1);
+    expect(errors.at(-1)).toMatchObject({ code: "dropped" });
+    expect(errors.at(-1)?.eventIds).toHaveLength(50);
+  });
+
+  test("a retraction is sent again as well", async () => {
+    const { ctx, scheduled } = fakeCtx();
+    const { fetch } = outage();
+    const mira = new MiraConvex(DELIVER, { ...quick, fetch, onError: () => {} });
+    const target = await eventIdFor("lead:81");
+    await mira.deliver(
+      [
+        { method: "track", event: "a" },
+        { method: "retract", target },
+      ],
+      ctx,
+    );
+    expect(scheduled[0]?.args.events[1]).toMatchObject({ method: "retract", target });
+  });
+
+  test("without the action's ctx nothing can send it again, and the result says so", async () => {
+    const { fetch } = outage();
+    const errors: MiraError[] = [];
+    const mira = new MiraConvex(DELIVER, { ...quick, fetch, onError: (e) => errors.push(e) });
+    const result = await mira.deliver([{ method: "revenue", ...order }]);
+    expect(result).toMatchObject({ sent: 0, failed: 1, rescheduled: 0 });
+    expect(result.errors.join()).toContain("deliver(events, ctx)");
+    expect(errors.at(-1)?.code).toBe("dropped");
   });
 });
 

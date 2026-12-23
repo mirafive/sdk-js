@@ -3,7 +3,8 @@
 MIRA FIVE for [Convex](https://convex.dev): track events and revenue from mutations. A mutation
 cannot use the network, so the event is scheduled in the same transaction and an internal action
 delivers it right after the commit. A mutation that rolls back sends nothing, so an order that
-never happened is never counted. Built on [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node);
+never happened is never counted, and one that did is not lost in an outage: the delivery schedules
+itself again for about a day. Built on [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node);
 no dependency on `convex`, and it runs in Convex's default runtime (no `"use node"`).
 
 ## Install
@@ -28,9 +29,14 @@ export const mira: MiraConvex = new MiraConvex(internal.mira.deliver);
 
 export const deliver = internalAction({
   args: { events: v.array(v.any()) },
-  handler: (_ctx, { events }) => mira.deliver(events),
+  handler: (ctx, { events }) => mira.deliver(events, ctx),
 });
 ```
+
+`mira.deliver` needs the action's `ctx` to schedule again what MIRA FIVE cannot take now: after about
+15 seconds, then later each time, up to every hour, for about a day, always with the same event ids
+and times. Convex itself runs an action only once, so without `ctx` an outage of a few seconds loses
+the event.
 
 ## Use
 
@@ -45,6 +51,7 @@ export const pay = mutation({
   args: { orderId: v.id("orders") },
   handler: async (ctx, { orderId }) => {
     const order = await ctx.db.get(orderId);
+    if (!order) throw new Error("no such order");
     await ctx.db.patch(orderId, { status: "paid" });
     await mira.revenue(ctx, {
       userId: order.userId,
@@ -58,25 +65,31 @@ export const pay = mutation({
 });
 ```
 
-| Method                                                                        | Sends                                                                                 |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `mira.track(ctx, { event, userId?, properties?, … })`                         | A custom event                                                                        |
-| `mira.identify(ctx, { userId, traits?, externalIds? })`                       | Who the user is                                                                       |
-| `mira.group(ctx, { groupId, traits? })`                                       | The company or account                                                                |
-| `mira.revenue(ctx, { amount, currency, entryId?, subscription?, … })`         | Money for the revenue ledger                                                          |
-| `mira.touchpoint(ctx, { kind, source \| channel, userId \| anonymousId, … })` | A touchpoint that is not a visit                                                      |
-| `mira.retract(ctx, eventId, reason?)`                                         | Withdraws an event sent before (`reason`: `duplicate`, `spam`, `test`, `other`)       |
-| `mira.schedule(ctx, events)`                                                  | Several at once (`{ method: "track", … }`)                                            |
-| `mira.deliver(events)`                                                        | Sends now; for the internal action. Returns `{ sent, failed, errors }`, never throws. |
+| Method                                                                        | Sends                                                                                              |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `mira.track(ctx, { event, userId?, properties?, … })`                         | A custom event                                                                                     |
+| `mira.identify(ctx, { userId, traits?, externalIds? })`                       | Who the user is                                                                                    |
+| `mira.group(ctx, { groupId, traits? })`                                       | The company or account                                                                             |
+| `mira.revenue(ctx, { amount, currency, entryId?, subscription?, … })`         | Money for the revenue ledger                                                                       |
+| `mira.touchpoint(ctx, { kind, source \| channel, userId \| anonymousId, … })` | A touchpoint that is not a visit                                                                   |
+| `mira.retract(ctx, eventId, reason?)`                                         | Withdraws an event sent before (`reason`: `duplicate`, `spam`, `test`, `other`)                    |
+| `mira.schedule(ctx, events)`                                                  | Several at once (`{ method: "track", … }`)                                                         |
+| `mira.deliver(events, ctx)`                                                   | Sends now; for the internal action. Returns `{ sent, failed, rescheduled, errors }`, never throws. |
 
 Every method takes the same fields as [`@mirafive/node`](https://github.com/mirafive/sdk-js/tree/main/packages/node#readme)
 plus `dedupeKey`. `Date` values are converted for the scheduler. Scheduling never fails your
-mutation: a problem goes to `onError` (`new MiraConvex(ref, { onError })`).
+mutation: a problem goes to `onError` (`new MiraConvex(ref, { onError })`), `unavailable` when
+events are scheduled again and `dropped` when they are lost.
 
 ## Erase a person (GDPR Art. 17)
 
 ```ts
-// convex/privacy.ts, in an internal action (an action can use the network)
+// convex/privacy.ts: internal, so no client can call it with somebody else's id
+import { v } from "convex/values";
+
+import { internalAction } from "./_generated/server";
+import { mira } from "./mira";
+
 export const erasePerson = internalAction({
   args: { customerId: v.string() },
   handler: async (_ctx, { customerId }) => {
@@ -86,6 +99,7 @@ export const erasePerson = internalAction({
 });
 ```
 
+Schedule it from a mutation that has checked who asks (`ctx.auth.getUserIdentity()`, or an admin).
 It erases the person with the same effect as the dashboard's People page: events, devices, traits,
 ids in other systems and touchpoints. Revenue stays in the totals, without the person. `userId` is
 the id you send in events, exactly.
@@ -122,7 +136,8 @@ back sends nothing.
 5. **Setup file:** create `convex/mira.ts` as the README's "Setup" shows: `export const mira:
    MiraConvex = new MiraConvex(internal.mira.deliver)` (the `: MiraConvex` annotation is
    required) and `export const deliver = internalAction(...)` whose handler returns
-   `mira.deliver(events)`.
+   `mira.deliver(events, ctx)`. The `ctx` is what lets it try again during an outage; where an
+   older setup calls `mira.deliver(events)`, add it.
 6. **Identify and events:** inside a mutation, `await mira.identify(ctx, { userId: "user_42",
    traits: { plan: "pro" } })` and `await mira.track(ctx, { event: "report_exported", userId })`.
    The id is the app's own user id, never an email; email, name and phone go into the traits,
@@ -132,8 +147,8 @@ back sends nothing.
    entryId: "stripe:in_123", dedupeKey: "order:123:paid" })`. `dedupeKey` becomes the event id, so
    a retried mutation counts once.
 8. **Check:** run the mutation once and read the delivery action's result: `mira.deliver` answers
-   `{ sent, failed, errors }` and never throws, so `sent: 1, failed: 0` means MIRA FIVE accepted
-   the event. Problems also arrive in `new MiraConvex(ref, { onError })`. MIRA FIVE then shows the
+   `{ sent, failed, rescheduled, errors }` and never throws, so `sent: 1, failed: 0` means MIRA FIVE
+   accepted the event. Problems also arrive in `new MiraConvex(ref, { onError })`. MIRA FIVE then shows the
    source receiving: Sources in the dashboard, or `get_source_health` through MIRA FIVE's MCP
    server.
 

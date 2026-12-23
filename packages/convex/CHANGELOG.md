@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.0 — 2026-12-23
+
+### Added
+
+- `mira.deliver(events, ctx)`: with the action's `ctx`, events that cannot be delivered are scheduled
+  again, after about 15 seconds at first and every hour at the end, for about a day. **Add `ctx` to the
+  `deliver` action in your `convex/mira.ts`**; without it an outage of a few seconds still loses the
+  events, and the result says so. The result has `rescheduled`, the number of events that go later.
+
+### Changed
+
+- Requires `@mirafive/node` 2.6.0 and `@mirafive/protocol` 2.9.0.
+
+### Fixed
+
+- An event got its id and time at each delivery, so one that was delivered twice counted twice, and one
+  that waited moved to a later time. Both are now set when the mutation schedules it.
+
 ## 2.4.1
 
 ### Added
