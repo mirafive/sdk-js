@@ -82,30 +82,14 @@
       }
     },
     {
-      "files": [
-        "packages/next/src/server.ts",
-        "packages/nuxt/src/index.ts",
-        "packages/web/src/signals/detector.ts",
-        "packages/web/src/signals/problems.ts",
-        "packages/web/src/signals/vitals.ts"
-      ],
+      "files": ["packages/web/src/signals/detector.ts", "packages/web/src/signals/vitals.ts"],
       "rules": {
         "typescript/no-unnecessary-type-assertion": "off"
       }
     },
     {
-      "files": ["packages/nuxt/src/index.test.ts"],
-      "rules": {
-        "typescript/no-unnecessary-type-conversion": "off"
-      }
-    },
-    {
       "files": [
-        "packages/next/src/server.ts",
-        "packages/nuxt/src/index.test.ts",
-        "packages/nuxt/src/index.ts",
         "packages/nuxt/src/runtime/server.ts",
-        "packages/tanstack/src/start.test.ts",
         "packages/web/src/consent/borlabs.ts",
         "packages/web/src/consent/ccm19.ts",
         "packages/web/src/consent/cookiebot.ts",

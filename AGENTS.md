@@ -10,6 +10,7 @@ bun run check     # everything CI runs: format, build, lint, types, tests, verif
 bun run build     # every dist/, in dependency order
 bun run test      # root tests, then every package's tests
 bun --filter @mirafive/web test   # one package
+bun run test:browser              # packages/web in real browsers (--docker without local ones)
 ```
 
 A package imports its siblings through their built `dist/` (the `exports` npm sees), so run
@@ -32,8 +33,9 @@ A package imports its siblings through their built `dist/` (the `exports` npm se
   loaded only where needed.
 - Each package's README section "For AI coding assistants" is written from its `AGENT_GUIDE.md`
   (which ships in the package) by `bun run guide`: edit the guide, then run it.
-- Tests for every change. Comments explain why, briefly. Conventional Commits, with the package as
-  scope (`fix(node): …`).
+- Tests for every change. What only a browser shows (leaving the page, beacons, consent on the device,
+  a content security policy) is tested in `browser/`. Comments explain why, briefly. Conventional
+  Commits, with the package as scope (`fix(node): …`).
 
 ## Workspace conventions
 

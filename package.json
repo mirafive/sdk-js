@@ -23,10 +23,12 @@
     "lint": "oxlint --deny-warnings",
     "release:plan": "bun scripts/release.ts",
     "test": "bun test ./scripts && bun --filter './packages/*' test",
+    "test:browser": "bun scripts/browser-tests.ts",
     "typecheck": "tsc -p . && bun --filter './packages/*' typecheck",
     "verify": "bun scripts/verify-package.ts"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/bun": "^1.4.5",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.95.0",

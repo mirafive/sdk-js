@@ -5,6 +5,7 @@
     "": {
       "name": "mirafive-sdk-js",
       "devDependencies": {
+        "@playwright/test": "1.66.1",
         "@types/bun": "^1.4.5",
         "oxfmt": "^0.80.0",
         "oxlint": "^1.95.0",
@@ -14,9 +15,9 @@
     },
     "packages/astro": {
       "name": "@mirafive/astro",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
-        "@mirafive/web": "workspace:^2.2.0",
+        "@mirafive/web": "workspace:^2.8.0",
       },
       "peerDependencies": {
         "astro": ">=4",
@@ -24,20 +25,20 @@
     },
     "packages/convex": {
       "name": "@mirafive/convex",
-      "version": "2.4.1",
+      "version": "2.5.0",
       "dependencies": {
-        "@mirafive/node": "workspace:^2.5.0",
+        "@mirafive/node": "workspace:^2.6.0",
       },
       "devDependencies": {
-        "@mirafive/protocol": "workspace:^2.8.0",
+        "@mirafive/protocol": "workspace:^2.9.0",
       },
     },
     "packages/next": {
       "name": "@mirafive/next",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "dependencies": {
-        "@mirafive/node": "workspace:^2.3.2",
-        "@mirafive/react": "workspace:^2.1.0",
+        "@mirafive/node": "workspace:^2.6.0",
+        "@mirafive/react": "workspace:^2.2.0",
       },
       "devDependencies": {
         "@types/react": "catalog:",
@@ -52,18 +53,18 @@
     },
     "packages/node": {
       "name": "@mirafive/node",
-      "version": "2.5.1",
+      "version": "2.6.0",
       "dependencies": {
-        "@mirafive/protocol": "workspace:^2.8.0",
+        "@mirafive/protocol": "workspace:^2.9.0",
       },
     },
     "packages/nuxt": {
       "name": "@mirafive/nuxt",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "dependencies": {
-        "@mirafive/node": "workspace:^2.3.2",
-        "@mirafive/vue": "workspace:^2.1.0",
-        "@mirafive/web": "workspace:^2.2.0",
+        "@mirafive/node": "workspace:^2.6.0",
+        "@mirafive/vue": "workspace:^2.2.0",
+        "@mirafive/web": "workspace:^2.8.0",
       },
       "devDependencies": {
         "vue": "catalog:",
@@ -74,16 +75,16 @@
     },
     "packages/protocol": {
       "name": "@mirafive/protocol",
-      "version": "2.8.2",
+      "version": "2.9.0",
       "bin": {
         "mirafive-validate": "./dist/cli.js",
       },
     },
     "packages/react": {
       "name": "@mirafive/react",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
-        "@mirafive/web": "workspace:^2.1.1",
+        "@mirafive/web": "workspace:^2.8.0",
       },
       "devDependencies": {
         "@types/react": "catalog:",
@@ -97,10 +98,10 @@
     },
     "packages/tanstack": {
       "name": "@mirafive/tanstack",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "dependencies": {
-        "@mirafive/node": "workspace:^2.3.2",
-        "@mirafive/react": "workspace:^2.1.0",
+        "@mirafive/node": "workspace:^2.6.0",
+        "@mirafive/react": "workspace:^2.2.0",
       },
       "devDependencies": {
         "@tanstack/react-start": "^1.169.5",
@@ -119,9 +120,9 @@
     },
     "packages/vue": {
       "name": "@mirafive/vue",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
-        "@mirafive/web": "workspace:^2.1.1",
+        "@mirafive/web": "workspace:^2.8.0",
       },
       "devDependencies": {
         "vue": "catalog:",
@@ -132,9 +133,9 @@
     },
     "packages/web": {
       "name": "@mirafive/web",
-      "version": "2.7.0",
+      "version": "2.8.0",
       "dependencies": {
-        "@mirafive/protocol": "workspace:^2.8.1",
+        "@mirafive/protocol": "workspace:^2.9.0",
       },
       "devDependencies": {
         "@rrweb/record": "2.2.2",
@@ -575,6 +576,8 @@
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.95.0", "", { "os": "win32", "cpu": "x64" }, "sha512-I/Fn+Fed1qzb1k2uRjMe2VRtRN1+ZObyU+E76B6v/Ul3Z6JdeAW5zBHSe0n5d8a0ZyU4iorzVy0Rw9LYgo3MSQ=="],
 
     "@parcel/watcher-wasm": ["@parcel/watcher-wasm@2.6.0", "", { "dependencies": { "is-glob": "^4.0.3", "napi-wasm": "^1.1.0", "picomatch": "^4.0.4" } }, "sha512-dtjbDxKSDPQ8AmA+pS4OFaHE1FKrjtGpLGBxw85uKFkRorjNbvDM/aFPgqosu40wprbp1xw2ZSxIKqghCUHe2w=="],
+
+    "@playwright/test": ["@playwright/test@1.66.1", "", { "dependencies": { "playwright": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA=="],
 
     "@poppinss/colors": ["@poppinss/colors@4.1.6", "", { "dependencies": { "kleur": "^4.1.5" } }, "sha512-H9xkIdFswbS8n1d6vmRd8+c10t2Qe+rZITbbDHHkQixH5+2x1FDGmi/0K+WgWiqQFKPSlIYB7jlH6Kpfn6Fleg=="],
 
@@ -1429,6 +1432,10 @@
     "picomatch": ["picomatch@4.0.7", "", {}, "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=="],
 
     "pkg-types": ["pkg-types@2.4.0", "", { "dependencies": { "confbox": "^0.3.1", "exsolve": "^1.1.3", "pathe": "^2.0.3" } }, "sha512-07Fys7iVx0X6TcviMOgogM1Lk33ZyqOezMnU79S+kffWqwolG/5W9V8EgQSeYCIfFTYVgssRbnH630Oa2+soBA=="],
+
+    "playwright": ["playwright@1.66.1", "", { "dependencies": { "playwright-core": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw=="],
+
+    "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
     "postcss": ["postcss@8.5.23", "", { "dependencies": { "nanoid": "^3.3.16", "picocolors": "^1.1.1", "source-map-js": "^1.2.1" } }, "sha512-g50586zr4bZmwFiTlflMu8E0bDTb5I5gertgwAKmsdUlTQIhZtunzUlD1WSzwcVWPoAVpsrA6vlfCD7oXvRwgg=="],
 

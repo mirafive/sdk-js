@@ -51,11 +51,25 @@ script file outgrows its budget.
 There is no Turborepo: `bun --filter` already runs scripts in dependency order, and the whole
 build takes a few seconds, so a task cache would not earn its configuration.
 
+### In real browsers
+
+```sh
+bun run test:browser            # the browsers of this machine: bunx playwright install
+bun run test:browser --docker   # Playwright's own container, where their system libraries are missing
+```
+
+It builds the script tag and tests in Chromium, Firefox and WebKit what only a browser shows: leaving
+a page, beacons, being offline, consent, a content security policy, the back-forward cache. It needs
+the browsers, so `check` and CI leave it out; run it when you change `packages/web`. Other arguments
+go to Playwright: `bun run test:browser --docker --project=firefox -g offline`.
+
 ## Layout
 
 ```
 packages/<name>/       one npm package: src/, build.ts, README.md, AGENT_GUIDE.md, CHANGELOG.md, LICENSE
-scripts/               build-package.ts, verify-package.ts, release.ts, agent-guide.ts and their tests
+browser/               the browser suite: a test site with a fake ingest, and the tests
+scripts/               build-package.ts, verify-package.ts, release.ts, agent-guide.ts, browser-tests.ts;
+                       and tests of the repository itself
 tsconfig.base.json     the compiler options every package extends
 .oxlintrc.json         lint rules, and the baseline of findings from before the monorepo
 .github/workflows/     ci.yml and release.yml
