@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.2.0 — 2026-12-23
+
+### Added
+
+- `useIdentify(null)` says that nobody is signed in: a person whom an earlier page named is forgotten,
+  so a sign-out that loads a new page counts too. `undefined` means that your app does not know yet and
+  does nothing, as before.
+- The `TrackOptions` type: `useMira().track(name, properties, { eventId })`.
+
+### Changed
+
+- Requires `@mirafive/web` 2.8.0.
+
 ## 2.1.1 — 2026-11-30
 
 ### Added

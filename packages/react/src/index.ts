@@ -38,6 +38,7 @@ export type {
   Mira,
   MiraOptions,
   SurveyInput,
+  TrackOptions,
 } from "@mirafive/web";
 export { eventIdFor } from "@mirafive/web";
 
@@ -157,10 +158,14 @@ export function useTrackOnMount(name: string, properties?: Record<string, unknow
 /**
  * Keeps MIRA FIVE in step with your auth state: identifies when a user signs in (or the id
  * changes) and resets when they sign out, so the next person on a shared device starts fresh.
- * `options.externalIds` links the person's ids in other systems (Stripe, RevenueCat).
+ * `null` says that nobody is signed in, which also counts after a sign-out that loaded a new page;
+ * `undefined` that your session is still loading. `options.externalIds` links the person's ids in
+ * other systems (Stripe, RevenueCat).
  *
  * ```tsx
- * useIdentify(session?.user.id, { plan: session?.user.plan }, {
+ * const { data: session, status } = useSession();
+ * const userId = status === "loading" ? undefined : (session?.user.id ?? null);
+ * useIdentify(userId, { plan: session?.user.plan }, {
  *   externalIds: { stripe_customer: session?.user.stripeId },
  * });
  * ```
@@ -171,17 +176,18 @@ export function useIdentify(
   options?: IdentifyOptions,
 ): void {
   const mira = useMira();
-  const last = useRef<string | undefined>(undefined);
+  const last = useRef<string | null | undefined>(undefined);
   const latest = useRef({ traits, options });
   // Effects run in order: the identify below always sees this render's traits and options.
   useEffect(() => {
     latest.current = { traits, options };
   });
   useEffect(() => {
-    const id = userId ?? undefined;
-    if (id === last.current) return;
-    if (id) mira.identify(id, latest.current.traits, latest.current.options);
-    else if (last.current) mira.reset();
-    last.current = id;
+    const before = last.current;
+    if (userId === before) return;
+    last.current = userId;
+    if (userId) mira.identify(userId, latest.current.traits, latest.current.options);
+    else if (before) mira.reset();
+    else if (userId === null) mira.identify(null);
   }, [mira, userId]);
 }

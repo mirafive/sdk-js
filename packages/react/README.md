@@ -39,12 +39,17 @@ function Pricing() {
   return <button onClick={() => mira.track("signup_started", { plan: "pro" })}>Start</button>;
 }
 
-function Session({ user }: { user?: { id: string; plan: string; stripeId?: string } }) {
-  // Identifies on sign-in, resets on sign-out.
-  useIdentify(user?.id, { plan: user?.plan }, { externalIds: { stripe_customer: user?.stripeId } });
+function Session() {
+  const { user, loading } = useSession(); // your own auth
+  // undefined while you do not know yet, null when nobody is signed in.
+  const userId = loading ? undefined : (user?.id ?? null);
+  useIdentify(userId, { plan: user?.plan }, { externalIds: { stripe_customer: user?.stripeId } });
   return null;
 }
 ```
+
+The `null` matters after a sign-out that loads a new page: without it the page keeps the person who
+was signed in, and whoever uses that device next counts as them.
 
 ## API
 
@@ -52,7 +57,7 @@ function Session({ user }: { user?: { id: string; plan: string; stripeId?: strin
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `<MiraProvider publicKey="mira_pk_…" {...options}>` | Starts the client in the browser, once per page, from an effect (rendering has no side effects; calls made before the start are kept). Takes every `@mirafive/web` option (`host`, `consent`, `autocapture`, `adapters`, `debug`), or `client` for one you made with `createMira()`. The first render's options and key stay. (`key` is reserved by React, hence `publicKey`.) |
 | `useMira<Events>()`                                 | The client: `track`, `page`, `identify`, `group`, `survey`, `consent`, `reset`, `flush`, `status`, `anonymousId`. On a server or without a provider, a stand-in that does nothing.                                                                                                                                                                                             |
-| `useIdentify(userId, traits?, options?)`            | `identify` when a user id appears or changes, `reset` when it goes away. `options.externalIds` links the person's ids in other systems (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`).                                                                                                                                                    |
+| `useIdentify(userId, traits?, options?)`            | `identify` when a user id appears or changes, `reset` when it goes away, `identify(null)` for `null` (nobody is signed in). `undefined` means not known yet and does nothing. `options.externalIds` links the person's ids in other systems (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`).                                               |
 | `useTrackOnMount(name, properties?)`                | One event per mount, also under StrictMode. `$non_interaction: true` marks an event the person did not cause.                                                                                                                                                                                                                                                                  |
 | `eventIdFor(key)`                                   | A stable event id for a business key (`await eventIdFor("order:123:paid")`), the same in every SDK.                                                                                                                                                                                                                                                                            |
 
@@ -88,9 +93,11 @@ TanStack Start `@mirafive/tanstack`.
    it behind consent yourself. Call `useMira().consent({ analytics, marketing })` only for a
    banner the site built itself.
 5. **Identify:** in a component that knows the signed-in user,
-   `useIdentify(user?.id, { plan: user?.plan })`. It identifies on sign-in and resets on
-   sign-out. The id is the app's own user id, never an email; email, name and phone go into the
-   traits, which MIRA FIVE encrypts at rest.
+   `useIdentify(isLoading ? undefined : (user?.id ?? null), { plan: user?.plan })`. It identifies on
+   sign-in and resets on sign-out. `undefined` means not known yet; pass `null` once the app knows
+   that nobody is signed in, else a sign-out that loads a new page keeps the old user. The id is
+   the app's own user id, never an email; email, name and phone go into the traits, which MIRA
+   FIVE encrypts at rest.
 6. **Events:** `useMira().track("signup_started", { plan: "pro" })` for what a person does in the
    browser, `useTrackOnMount("pricing_viewed")` for a view. A result that must count exactly once
    (a sign-up, a lead, an order) is sent from the server, step 7. Which events count as

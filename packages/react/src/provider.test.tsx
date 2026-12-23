@@ -71,6 +71,49 @@ function Page() {
   return null;
 }
 
+function Session({ user }: { user: string | null | undefined }) {
+  useIdentify(user, { plan: "pro" });
+  return null;
+}
+
+describe("useIdentify", () => {
+  test("tells a signed-out page from one whose session still loads", async () => {
+    const said: string[] = [];
+    const client = {
+      ...web.createNoopMira(),
+      identify: (id: string | null) => void said.push(`identify:${id}`),
+      reset: () => void said.push("reset"),
+    };
+    const root = createRoot(container());
+    const show = (user: string | null | undefined) =>
+      act(async () =>
+        root.render(
+          <StrictMode>
+            <MiraProvider client={client}>
+              <Session user={user} />
+            </MiraProvider>
+          </StrictMode>,
+        ),
+      );
+    // The session loads: nobody knows yet, so nothing is said.
+    await show(undefined);
+    expect(said).toEqual([]);
+    // The page is for nobody, after a logout that loaded it: whoever was stored is signed out.
+    await show(null);
+    await show(null);
+    expect(said).toEqual(["identify:null"]);
+    await show("alice");
+    await show("alice");
+    expect(said.splice(0)).toEqual(["identify:null", "identify:alice"]);
+    // A logout on this page, whichever way the app says it.
+    await show(null);
+    await show("bob");
+    await show(undefined);
+    expect(said).toEqual(["reset", "identify:bob", "reset"]);
+    await act(async () => root.unmount());
+  });
+});
+
 describe("MiraProvider in the browser", () => {
   test("rendering starts nothing", () => {
     renderToString(
