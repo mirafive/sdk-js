@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { isGzip, REPLAY_LIMITS } from "@mirafive/protocol";
 
 import { CHUNKS, createChunker, reactionTo, retryDelay, type Reaction } from "./chunker";
-import { storedGzip } from "./gzip";
+import { gzipNow } from "./gzip";
 import type { RecordedEvent } from "./sanitize";
 
 const SESSION = "019ac6a4-1c2b-7d3e-8f40-123456789abc";
@@ -62,7 +62,7 @@ function setup(answers: (number | "network" | "hang" | [number, Record<string, s
   const log: string[] = [];
   let seq = 0;
   let refuseBeacons = false;
-  let compressed = (bytes: Uint8Array<ArrayBuffer>) => storedGzip(bytes);
+  let compressed = (bytes: Uint8Array<ArrayBuffer>) => gzipNow(bytes);
   const chunker = createChunker({
     ingest: "https://ingest.example",
     key: "mira_pk_test",
@@ -363,7 +363,7 @@ describe("the answers to a chunk", () => {
 });
 
 describe("page hide", () => {
-  test("the rest goes as stored gzip in a beacon", async () => {
+  test("the rest goes as gzip in a beacon", async () => {
     const { chunker, beacons, sent } = setup();
     chunker.add(change(100), "/cart");
     chunker.hide();
@@ -375,13 +375,34 @@ describe("page hide", () => {
     expect(eventsOf(beacons[0]!.body)).toHaveLength(1);
   });
 
+  test("a rest much larger than a beacon goes too, compressed at once", async () => {
+    const { chunker, beacons, sent } = setup();
+    for (let index = 0; index < 200; index += 1) chunker.add(change(100 + index, 1_000), "/");
+    chunker.hide();
+    await settle();
+    expect(sent).toHaveLength(0);
+    expect(beacons).toHaveLength(1);
+    expect(beacons[0]!.body.length).toBeLessThan(CHUNKS.beaconBytes);
+    expect(eventsOf(beacons[0]!.body)).toHaveLength(200);
+  });
+
   test("what does not fit a beacon stays queued for when the page is shown again", async () => {
     const context = setup();
-    context.chunker.add(change(100, CHUNKS.beaconBytes), "/");
+    const noise = Array.from({ length: 3_000 }, () => crypto.randomUUID()).join("");
+    context.chunker.add({ type: 3, data: { noise }, timestamp: 100 }, "/");
     context.chunker.hide();
     await settle();
     expect(context.beacons).toHaveLength(0);
     // It goes with `fetch` instead, in case the page lives on.
+    expect(context.sent).toHaveLength(1);
+  });
+
+  test("a page's huge first picture does not hold up the leaving", async () => {
+    const context = setup();
+    context.chunker.add(change(100, CHUNKS.hurriedBytes), "/");
+    context.chunker.hide();
+    await settle();
+    expect(context.beacons).toHaveLength(0);
     expect(context.sent).toHaveLength(1);
   });
 

@@ -1,13 +1,14 @@
 /**
  * Cuts the recording into chunks and sends them (docs/replay.md, Wire): a page's full snapshot as
  * its own chunk at once, then a chunk every 30 seconds or at 256 KB, one request at a time and in
- * order, as CORS simple requests (the metadata in the URL, a gzip body without a type). On page
- * hide only what fits a beacon. The server's answers are handled as `reactionTo` says.
+ * order, as CORS simple requests (the metadata in the URL, a gzip body without a type). When the page
+ * is left, the rest goes compressed at once in a beacon. The server's answers are handled as
+ * `reactionTo` says.
  */
 import { REPLAY_LIMITS, replayChunkUrl, type ChunkQuery } from "@mirafive/protocol";
 
 import type { RecorderContext } from "./session";
-import { storedGzip } from "./gzip";
+import { gzipNow } from "./gzip";
 import { EVENT, type RecordedEvent } from "./sanitize";
 
 export const CHUNKS = {
@@ -19,6 +20,8 @@ export const CHUNKS = {
   minBytes: 32 * 1024,
   /** What a beacon may carry on page hide, with room for the gzip frame and other beacons. */
   beaconBytes: REPLAY_LIMITS.beaconBytes - 4 * 1024,
+  /** More text than this is not compressed while the page is left: it hardly fits and takes long. */
+  hurriedBytes: 512 * 1024,
   /** Chunks waiting to be sent: more means the uploads are too slow, and the page's recording is dropped. */
   maxQueued: 8,
   /** One request may take this long; then it counts as failed. */
@@ -297,7 +300,7 @@ export function createChunker(deps: ChunkerDeps & { session: string }) {
       cut();
     },
     /**
-     * The page is hidden or left: the rest goes now, as stored gzip in a beacon, with every
+     * The page is hidden or left: the rest goes now, compressed at once, in a beacon, with every
      * waiting chunk that fits one. What does not fit stays queued for when the page is shown again.
      */
     hide() {
@@ -307,10 +310,12 @@ export function createChunker(deps: ChunkerDeps & { session: string }) {
       for (const chunk of queue) {
         if (chunk.dispatched) continue;
         const text = encoder.encode(chunk.body);
-        if (text.length > CHUNKS.beaconBytes) continue;
+        if (text.length > CHUNKS.hurriedBytes) continue;
+        const gzip = gzipNow(text);
+        if (gzip.length > CHUNKS.beaconBytes) continue;
         let sent = false;
         try {
-          const body = new Blob([storedGzip(text)]);
+          const body = new Blob([gzip]);
           sent = deps.beacon
             ? deps.beacon(url(chunk), body)
             : (void deps

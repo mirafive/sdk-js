@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.8.1 — 2026-12-24
+
+### Fixed
+
+- A recording lost the end of a page on which much had changed, up to 30 seconds of it. On leaving a
+  page the rest was sent uncompressed, and what did not fit a beacon stayed behind. It is now
+  compressed at once and fits.
+
 ## 2.8.0 — 2026-12-23
 
 ### Added

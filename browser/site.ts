@@ -5,6 +5,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { gunzipSync } from "node:zlib";
 
 const DIST = new URL("../packages/web/dist/", import.meta.url);
 
@@ -19,6 +20,14 @@ export interface WireEvent {
   context: { page: { url: string; referrer?: string; title?: string } };
 }
 
+/** One chunk of a recording, unpacked. */
+export interface Chunk {
+  seq: number;
+  /** The gzip body as it arrived. */
+  bytes: number;
+  events: { type: number; data: Record<string, unknown> }[];
+}
+
 export interface Page {
   html: string;
   headers?: Record<string, string>;
@@ -30,6 +39,10 @@ export interface Site {
   pages: Record<string, Page | string>;
   /** What the ingest does: takes events, or answers 503. */
   ingest: "up" | "down";
+  /** The session the ingest records from its next answer on; `undefined` records nothing. */
+  recorded?: string;
+  /** The chunks of the recording that arrived, by their number. */
+  chunks: Chunk[];
   /** Every request to the ingest that it took, in order. */
   batches: { path: string; events: WireEvent[]; bytes: number }[];
   /** The script files the page loaded. */
@@ -69,14 +82,31 @@ export async function openSite(): Promise<Site> {
           response.writeHead(site.ingest === "down" ? 503 : 400).end("{}");
           return;
         }
+        if (url.pathname === "/v1/replay") {
+          const text = gunzipSync(body).toString("utf8");
+          const events: Chunk["events"] = JSON.parse(text);
+          site.chunks.push({
+            seq: Number(url.searchParams.get("seq")),
+            bytes: body.length,
+            events,
+          });
+          site.chunks.sort((a, b) => a.seq - b.seq);
+          response.writeHead(202, { "content-type": "application/json" }).end('{"ok":true}');
+          return;
+        }
         const { events }: { events: WireEvent[] } = JSON.parse(body.toString("utf8"));
         const known = new Set(site.events().map((event) => event.event_id));
         const fresh = events.filter((event) => !known.has(event.event_id)).length;
         site.batches.push({ path: url.pathname, events, bytes: body.length });
         response.writeHead(202, { "content-type": "application/json" });
-        response.end(
-          JSON.stringify({ accepted: fresh, duplicates: events.length - fresh, rejected: [] }),
-        );
+        const answer = { accepted: fresh, duplicates: events.length - fresh, rejected: [] };
+        const replay = site.recorded && {
+          session_id: site.recorded,
+          masking: "standard",
+          never_record: [],
+          sensitive: [],
+        };
+        response.end(JSON.stringify(replay ? { ...answer, replay } : answer));
         return;
       }
       const page = site.pages[url.pathname];
@@ -98,6 +128,7 @@ export async function openSite(): Promise<Site> {
     origin: `http://localhost:${address.port}`,
     pages: {},
     ingest: "up",
+    chunks: [],
     batches: [],
     files: [],
     events: () => [

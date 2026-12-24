@@ -383,17 +383,19 @@ nothing and buffers nothing, and no request goes to the recording routes.
   the page, through the same guard, at most 100 per page.
 - **Sent in chunks:** a page's full snapshot at once, then a chunk every 30 seconds or at 256 KB,
   gzipped by the browser's `CompressionStream` and sent one at a time as a CORS simple request
-  (`POST /v1/replay`, everything in the URL). On page hide the rest goes in a beacon. A browser
-  without `CompressionStream` (before 2023) records nothing. A refusal stops recording for the
-  page (`401`, `402`, `403`, a second `429` or `503`) or the session (`409`); a `400` or `413`
-  takes a new full snapshot, and a slow or failing upload drops the recording and nothing else.
+  (`POST /v1/replay`, everything in the URL). When the page is left, the rest is compressed at once
+  and goes in a beacon. A browser without `CompressionStream` (before 2023) records nothing. A
+  refusal stops recording for the page (`401`, `402`, `403`, a second `429` or `503`) or the session
+  (`409`); a `400` or `413` takes a new full snapshot, and a slow or failing upload drops the
+  recording and nothing else.
 - **Consent withdrawn** during a visit: the recorder stops, drops what it has, the tab's record
   goes, and the SDK asks the server to delete the session's recording
   (`POST /v1/replay/withdraw`). Every consent adapter and `consent()` work the same way.
 - **Never in the way:** recording starts and events are turned into chunks when the browser is
   idle, every listener is passive, every error is swallowed. The one cost a page notices is the
   full snapshot, a single task that grows with the page: about 10 ms for 4,500 nodes and 230 ms
-  for 27,000 on a phone-speed CPU. Nothing is loaded or recorded while a page is prerendered or
+  for 27,000 on a phone-speed CPU. Leaving a page on which much has changed takes up to about 50 ms
+  there. Nothing is loaded or recorded while a page is prerendered or
   hidden since it opened (a background tab) until it is shown.
 
 ## Consent banners (`consent: 'auto'`)
@@ -503,7 +505,7 @@ hashes, so a page that pins `mira.js` with Subresource Integrity pins every file
 | `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                                                           | 1.8 kB  |
 | `mira-signals@<version>.js`  | when the project detects behavior signals                                                               | 6.9 kB  |
 | `mira-handoff@<version>.js`  | on a page that embeds Calendly, Cal.com, Typeform or Tally (or links to one, with `data-handoff-links`) | 1.5 kB  |
-| `mira-recorder@<version>.js` | when the server records the visit, with analytics consent                                               | 29.0 kB |
+| `mira-recorder@<version>.js` | when the server records the visit, with analytics consent                                               | 29.4 kB |
 | `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it                                          | 8.0 kB  |
 
 A first-party proxy forwards `/sdk/mira-*@<version>.js` like the script. A copied, self-hosted

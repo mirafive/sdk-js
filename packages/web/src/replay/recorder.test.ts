@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ReplayAnswer } from "@mirafive/protocol";
 
 import { fakeHost, tick } from "../test/fake-host";
-import { storedGzip } from "./gzip";
+import { gzipNow } from "./gzip";
 import { createRecorder, type Rrweb } from "./recorder";
 import { recorderSlot, recorderUrl } from "./script-loader";
 import type { RecorderContext } from "./session";
@@ -69,7 +69,7 @@ function setup(path: string, options: { canCompress?: boolean; throws?: boolean 
   };
   const handle = createRecorder(context, rrweb, {
     canCompress: options.canCompress ?? true,
-    compress: async (bytes) => storedGzip(bytes),
+    compress: async (bytes) => gzipNow(bytes),
   });
   /** The recorder starts when the browser is idle (a timer here). */
   const ready = () => tick(60);

@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/web",
-  "version": "2.8.0",
+  "version": "2.8.1",
   "description": "MIRA FIVE browser SDK: consent-aware analytics and revenue attribution. Follows your consent banner, captures pageviews and engagement; the script tag is about 9 kB gzip, and banner code, Shopify mode, session recording and the visitor id handoff to booking and form tools load only where a page needs them. No dependencies beyond @mirafive/protocol.",
   "keywords": [
     "analytics",
