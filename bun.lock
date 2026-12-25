@@ -15,9 +15,9 @@
     },
     "packages/astro": {
       "name": "@mirafive/astro",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "dependencies": {
-        "@mirafive/web": "workspace:^2.8.0",
+        "@mirafive/web": "workspace:^2.9.0",
       },
       "peerDependencies": {
         "astro": ">=4",

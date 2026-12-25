@@ -57,5 +57,10 @@ package's `README.md`.
   own. Do not `await` or `try` them.
 - **Astro:** your scripts import `mira` from `@mirafive/astro/client`; never call `createMira()`
   yourself. Options that are code (`adapters`, `onAnonymousId`) cannot be passed to `mirafive()`.
+- **A/B tests:** the test is set up in MIRA FIVE (`save_experiment` through its MCP server), the variants
+  are your code. In a page's script, `const variant = await mira.variant("hero-video")` answers
+  `"control"` or another key, never rejects and takes at most 0.8 seconds; call
+  `mira.exposed("hero-video")` once the person can see the difference, for the control too. Render the
+  control and keep the place of what changes, so nothing jumps.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

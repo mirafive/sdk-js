@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0 — 2026-12-26
+
+### Added
+
+- A/B tests, on `mira` from `@mirafive/astro/client`: `await mira.variant("hero-video")` answers which
+  variant this visitor sees, and `mira.exposed("hero-video")` reports that the person sees it.
+
+### Changed
+
+- Requires `@mirafive/web` 2.9.0.
+
 ## 2.2.0 — 2026-12-23
 
 ### Added

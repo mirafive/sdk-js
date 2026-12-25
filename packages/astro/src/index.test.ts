@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { mira } from "./client";
 import mirafive, { clientScript, type MirafiveOptions } from "./index";
 
 function setup(command: string, options = {}) {
@@ -62,4 +63,9 @@ describe("@mirafive/astro", () => {
     const { imports } = new Bun.Transpiler({ loader: "js" }).scan(script);
     expect(imports.map((item) => item.path)).toEqual(["@mirafive/astro/client"]);
   });
+});
+
+test("an A/B test shows the control where nothing is drawn, as in server rendering", async () => {
+  expect(await mira.variant("hero-video")).toBe("control");
+  expect(() => mira.exposed("hero-video")).not.toThrow();
 });
