@@ -8,6 +8,7 @@ import { defaultAdapters } from "./consent/auto";
 import type { Host } from "./consent/types";
 import { createCore, type EventMap, type Mira, type MiraOptions } from "./core";
 import { createNoopMira } from "./noop";
+import type { ExperimentsFactory } from "./experiments/control";
 import type { HandoffFactory } from "./handoff/control";
 import type { ReplayFactory } from "./replay/control";
 import { shopifyMode } from "./shopify/mode";
@@ -51,6 +52,8 @@ export function createMira<Events extends EventMap = EventMap>(
   signals?: SignalsFactory,
   /** How the handoff file loads; none, and the instance hands no id to booking and form tools. */
   handoff?: HandoffFactory,
+  /** How the experiments file loads; none, and every visitor sees `control`. */
+  experiments?: ExperimentsFactory,
 ): Mira<Events> {
   if (!isPage(host)) return createNoopMira<Events>();
   return createCore<Events>(options, host, {
@@ -58,6 +61,7 @@ export function createMira<Events extends EventMap = EventMap>(
     replay,
     signals,
     handoff,
+    experiments,
     adapters: defaultAdapters,
     shopify: () => shopifyMode,
     capture: CAPTURE,

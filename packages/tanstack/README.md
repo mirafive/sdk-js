@@ -178,5 +178,9 @@ option and the full API are in this package's `README.md`.
 - **TanStack Start:** `@mirafive/tanstack` in components and routes, `@mirafive/tanstack/start`
   in `src/start.ts` and server code. Server functions use `context.mira`; never create a second
   client.
+- **A/B tests:** the test is set up in MIRA FIVE (`save_experiment` through its MCP server), the variants
+  are your code. `const variant = useVariant("hero-video")` is `undefined` while it is being drawn (keep the
+  place then), later `"control"` or another key. It reports by itself that the person sees it, so call
+  it in the component that shows the difference.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

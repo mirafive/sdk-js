@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.9.0 — 2026-12-25
+
+### Added
+
+- A/B tests: `await mira.variant("hero-video")` answers which variant the visitor sees, and
+  `mira.exposed("hero-video")` reports that they see it. MIRA FIVE draws and keeps the answer the same
+  for a person; without consent it holds for the day and nothing is stored on the device. It is
+  `control` when the test does not run or no answer comes within 0.8 seconds. On the script tag,
+  `mira("variant", "hero-video", callback)`. `?mira_variant=hero-video:video` shows a variant for checking.
+- `mira-experiments@<version>.js` (1 kB), a file of its own that loads the first time a page asks for a
+  variant.
+
+### Changed
+
+- `mira.js` grows by 0.3 kB, to 9.3 kB.
+- Requires `@mirafive/protocol` 2.10.0.
+
 ## 2.8.1 — 2026-12-24
 
 ### Fixed

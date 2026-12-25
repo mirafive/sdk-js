@@ -47,6 +47,12 @@ const queued = (page: Page) =>
   page.evaluate((): string[] =>
     JSON.parse(localStorage.getItem("mira_q") ?? "[]").map((item: { event: string }) => item.event),
   );
+/** The variants people were reported to see. */
+const exposures = (site: Site) =>
+  site
+    .events()
+    .filter((event) => event.event === "$exposure")
+    .map((event) => event.properties);
 /** What the SDK keeps on the device, by key. */
 const stored = (page: Page) =>
   page.evaluate(() =>
@@ -348,5 +354,61 @@ test.describe("a strict content security policy", () => {
     await expect.poll(() => views(site)).toEqual(["/"]);
     expect(site.events()[0]?.consent.analytics).toBe("unknown");
     expect(await stored(page)).toEqual([]);
+  });
+});
+
+test.describe("A/B tests", () => {
+  const hero = `<h1 id="hero">Picture</h1><script>
+    mira("variant", "hero-video", function (variant) {
+      if (variant === "video") document.getElementById("hero").textContent = "Video";
+      mira("exposed", "hero-video");
+    });
+  </script>`;
+
+  test("asked before the script is there, shown, reported once, and kept with consent", async ({
+    page,
+    site,
+  }) => {
+    site.variants = { "hero-video": { variant: "video", counts: true } };
+    site.pages = { "/": html(GRANTED, hero) };
+    await open(page, site, "/");
+    await expect(page.locator("#hero")).toHaveText("Video");
+    await page.evaluate(() => window.mira("flush"));
+    await expect
+      .poll(() => exposures(site))
+      .toEqual([{ experiment: "hero-video", variant: "video" }]);
+    // One simple request: the page does not wait for a preflight.
+    expect(site.asked.map(({ method }) => method)).toEqual(["POST"]);
+    expect(site.files.filter((file) => file.startsWith("mira-experiments@"))).toHaveLength(1);
+    expect(await stored(page)).toContain("mira_ab");
+
+    await page.reload();
+    await expect(page.locator("#hero")).toHaveText("Video");
+    await expect.poll(() => site.asked.at(-1)?.body.held).toEqual({ "hero-video": "video" });
+  });
+
+  test("without consent it works and leaves nothing on the device", async ({ page, site }) => {
+    site.variants = { "hero-video": { variant: "video", counts: true } };
+    site.pages = { "/": html(tag('data-consent="denied"'), hero) };
+    await open(page, site, "/");
+    await expect(page.locator("#hero")).toHaveText("Video");
+    await page.evaluate(() => window.mira("flush"));
+    await expect.poll(() => exposures(site)).toHaveLength(1);
+    expect(await stored(page)).toEqual([]);
+  });
+
+  test("the control stays when the ingest is down, and no page without a test loads the file", async ({
+    page,
+    site,
+  }) => {
+    site.ingest = "down";
+    site.pages = { "/": html(GRANTED, hero), "/plain": html(GRANTED) };
+    await open(page, site, "/");
+    await page.waitForTimeout(1_000);
+    await expect(page.locator("#hero")).toHaveText("Picture");
+    site.files.length = 0;
+    await open(page, site, "/plain");
+    await page.waitForTimeout(200);
+    expect(site.files.filter((file) => file.startsWith("mira-experiments@"))).toEqual([]);
   });
 });

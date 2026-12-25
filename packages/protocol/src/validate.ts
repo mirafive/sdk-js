@@ -12,6 +12,7 @@ import {
   customIdType,
   externalIdTypes,
   LIMITS,
+  experimentKey,
   retractReasons,
   revenueKinds,
   touchpointChannels,
@@ -208,7 +209,7 @@ const properties: Check = (value, path, issues) => {
  * The rules, built on first use: nothing runs when the module loads, so bundlers drop the
  * validator from apps that never call it (the browser SDK's script tag, for one).
  */
-let built: { event: Check; touchpoint: Check; retract: Check } | undefined;
+let built: { event: Check; touchpoint: Check; retract: Check; exposure: Check } | undefined;
 function rules() {
   if (built) return built;
   const short = string({ max: LIMITS.stringLength });
@@ -381,6 +382,13 @@ function rules() {
     }
   };
 
+  const slug = string({
+    max: 60,
+    pattern: experimentKey,
+    hint: "1 to 60 lowercase letters, digits and hyphens",
+  });
+  const exposure = object({ experiment: slug, variant: slug }, ["experiment", "variant"]);
+
   const event = object(
     {
       event_id: eventId,
@@ -406,20 +414,26 @@ function rules() {
     ["event_id", "type", "event"],
   );
 
-  built = { event, touchpoint, retract };
+  built = { event, touchpoint, retract, exposure };
   return built;
 }
 
 /** Every problem the ingest would reject this event for; an empty list means it is accepted. */
 export function validateEvent(value: unknown, path = ""): Issue[] {
   const issues: Issue[] = [];
-  const { event, touchpoint, retract } = rules();
+  const { event, touchpoint, retract, exposure } = rules();
   event(value, path, issues);
   if (isObject(value) && value.event === "$retract") {
     if (value.type !== "track") {
       issues.push({ path: join(path, "type"), message: "$retract is a track event" });
     }
     retract(isObject(value.properties) ? value.properties : {}, join(path, "properties"), issues);
+  }
+  if (isObject(value) && value.event === "$exposure") {
+    if (value.type !== "track") {
+      issues.push({ path: join(path, "type"), message: "$exposure is a track event" });
+    }
+    exposure(isObject(value.properties) ? value.properties : {}, join(path, "properties"), issues);
   }
   if (isObject(value) && value.event === "$touchpoint") {
     if (value.type !== "track") {

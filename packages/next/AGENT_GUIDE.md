@@ -59,5 +59,9 @@ package's `README.md`.
   serverless function.
 - **Next.js:** `@mirafive/next` in client components and layouts, `@mirafive/next/server` only in
   server code. A browser bundle that imports the server entry fails at load.
+- **A/B tests:** the test is set up in MIRA FIVE (`save_experiment` through its MCP server), the variants
+  are your code. `const variant = useVariant("hero-video")` is `undefined` while it is being drawn (keep the
+  place then), later `"control"` or another key. It reports by itself that the person sees it, so call
+  it in the component that shows the difference.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

@@ -231,6 +231,41 @@ consent is withdrawn or `reset()` runs, links and placeholders lose the id again
 one of these tools never loads the file (`mira-handoff@<version>.js`, [Script files](#script-files));
 with npm, `createMira` imports it as a chunk of its own.
 
+## A/B tests
+
+MIRA FIVE draws who sees which variant and judges the result; what a variant looks like is your code.
+Set the test up in MIRA FIVE (your AI assistant does, through MCP) and ask for it by its key:
+
+```ts
+const variant = await mira.variant("hero-video"); // "control", or the key of another variant
+if (variant === "video") showVideo();
+mira.exposed("hero-video"); // once the person can see it, for the control too
+```
+
+With the script tag, a callback gets the answer:
+
+```html
+<script>
+  mira("variant", "hero-video", function (variant) {
+    if (variant === "video") showVideo();
+    mira("exposed", "hero-video");
+  });
+</script>
+```
+
+- **The page works without an answer.** `variant` never rejects and takes at most 0.8 seconds: when the
+  test does not run, MIRA FIVE cannot be reached or the answer is late, it is `control` and counts
+  nobody. Where a blocker keeps the script tag from loading, the callback never runs: leave the
+  control in the page and only swap it.
+- **Nothing jumps.** Keep the place of what changes (`visibility: hidden` for at most 0.8 seconds), or test
+  something further down the page. With consent the second page has the answer at once.
+- **`exposed` belongs where the difference becomes visible,** not where it is decided. Who never saw the
+  difference dilutes the result.
+- **Consent:** with analytics consent the answer stays on the device (`mira_ab`), so a person keeps their
+  variant. Without it nothing is stored or read: MIRA FIVE answers from the visitor of the day, so the
+  variant holds until midnight.
+- **Check a variant** with `?mira_variant=hero-video:video` in the address. It counts nobody.
+
 ## API
 
 | Member                                                                     | What it does                                                                                                                                                                                                                                                                 |
@@ -242,6 +277,8 @@ with npm, `createMira` imports it as a chunk of its own.
 | `group(groupId, traits?)`                                                  | The company or account (B2B).                                                                                                                                                                                                                                                |
 | `survey({ source \| channel, answer?, medium?, campaign?, externalRef? })` | A survey answer as a touchpoint.                                                                                                                                                                                                                                             |
 | `consent("auto" \| "shopify" \| { analytics, marketing })`                 | Follow the CMP (`"shopify"`: Shopify's consent, see Shopify), or set the state from a custom banner.                                                                                                                                                                         |
+| `variant(key, done?)`                                                      | Which variant of an A/B test this visitor sees, as a promise and to `done` ([A/B tests](#ab-tests)).                                                                                                                                                                         |
+| `exposed(key)`                                                             | The person sees the test now; reported once per page load.                                                                                                                                                                                                                   |
 | `setLocation({ latitude, longitude } \| null)`                             | A location the site already has, rounded to about 1 km, only with consent.                                                                                                                                                                                                   |
 | `reset()`                                                                  | On logout: forgets the user and starts a new anonymous id.                                                                                                                                                                                                                   |
 | `flush()`                                                                  | Sends now. Resolves when done; never rejects.                                                                                                                                                                                                                                |
@@ -498,21 +535,22 @@ The script tag is `mira.js`. Every other file belongs to one release, has the ve
 from beside themselves), never changes, and is cached for a year. `mira.js` carries their integrity
 hashes, so a page that pins `mira.js` with Subresource Integrity pins every file it loads.
 
-| File                         | Loaded                                                                                                  | gzip    |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ------- |
-| `mira.js`                    | on every page                                                                                           | 9.0 kB  |
-| `mira-consent@<version>.js`  | once a banner from the table above is detected                                                          | 2.0 kB  |
-| `mira-shopify@<version>.js`  | with `data-consent="shopify"`                                                                           | 1.8 kB  |
-| `mira-signals@<version>.js`  | when the project detects behavior signals                                                               | 6.9 kB  |
-| `mira-handoff@<version>.js`  | on a page that embeds Calendly, Cal.com, Typeform or Tally (or links to one, with `data-handoff-links`) | 1.5 kB  |
-| `mira-recorder@<version>.js` | when the server records the visit, with analytics consent                                               | 29.4 kB |
-| `mira-shopify-pixel.js`      | in a Shopify custom pixel ([Shopify](#shopify)), not beside it                                          | 8.0 kB  |
+| File                            | Loaded                                                                                                  | gzip    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- | ------- |
+| `mira.js`                       | on every page                                                                                           | 9.3 kB  |
+| `mira-consent@<version>.js`     | once a banner from the table above is detected                                                          | 2.0 kB  |
+| `mira-shopify@<version>.js`     | with `data-consent="shopify"`                                                                           | 1.8 kB  |
+| `mira-signals@<version>.js`     | when the project detects behavior signals                                                               | 6.9 kB  |
+| `mira-handoff@<version>.js`     | on a page that embeds Calendly, Cal.com, Typeform or Tally (or links to one, with `data-handoff-links`) | 1.5 kB  |
+| `mira-experiments@<version>.js` | the first time a page asks for the variant of an A/B test                                               | 0.9 kB  |
+| `mira-recorder@<version>.js`    | when the server records the visit, with analytics consent                                               | 29.4 kB |
+| `mira-shopify-pixel.js`         | in a Shopify custom pixel ([Shopify](#shopify)), not beside it                                          | 8.0 kB  |
 
 A first-party proxy forwards `/sdk/mira-*@<version>.js` like the script. A copied, self-hosted
 `mira.js` needs the files beside it under those names (`dist/mira-consent.js` as
 `mira-consent@2.5.0.js`, and so on); without them it follows no banner and no Shopify consent (it
 stays at T0), records nothing, detects no signals and hands no id to booking and form tools. With
-npm, `createMira` has every part at hand except the recorder, the detector and the handoff, which
+npm, `createMira` has every part at hand except the recorder, the detector, the handoff and the experiments file, which
 it imports dynamically, so your bundler splits them into chunks of their own.
 
 ## Delivery
@@ -608,5 +646,10 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
   Typeform and Tally widgets and forms by itself, with analytics consent; write no code for it.
   Plain links to them get it only with `handoffLinks: true` (tag: `data-handoff-links="true"`).
   Only Typeform and Tally forms need a hidden field named `mira_aid`.
+- **A/B tests:** the test is set up in MIRA FIVE (`save_experiment` through its MCP server), the variants
+  are your code. `const variant = await mira.variant("hero-video")` (tag:
+  `mira("variant", "hero-video", callback)`) answers `"control"` or another key, never rejects and takes at
+  most 0.8 seconds; call `mira.exposed("hero-video")` once the person can see the difference, for
+  the control too. Leave the control in the page and keep the place of what changes, so nothing jumps.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

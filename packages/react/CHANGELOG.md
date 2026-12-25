@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0 — 2026-12-25
+
+### Added
+
+- `useVariant("hero-video")`: the variant of an A/B test this visitor sees, `undefined` while it is being
+  drawn. It reports by itself that the person sees it.
+
+### Changed
+
+- Requires `@mirafive/web` 2.9.0.
+
 ## 2.2.0 — 2026-12-23
 
 ### Added

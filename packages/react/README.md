@@ -58,6 +58,7 @@ was signed in, and whoever uses that device next counts as them.
 | `<MiraProvider publicKey="mira_pk_…" {...options}>` | Starts the client in the browser, once per page, from an effect (rendering has no side effects; calls made before the start are kept). Takes every `@mirafive/web` option (`host`, `consent`, `autocapture`, `adapters`, `debug`), or `client` for one you made with `createMira()`. The first render's options and key stay. (`key` is reserved by React, hence `publicKey`.) |
 | `useMira<Events>()`                                 | The client: `track`, `page`, `identify`, `group`, `survey`, `consent`, `reset`, `flush`, `status`, `anonymousId`. On a server or without a provider, a stand-in that does nothing.                                                                                                                                                                                             |
 | `useIdentify(userId, traits?, options?)`            | `identify` when a user id appears or changes, `reset` when it goes away, `identify(null)` for `null` (nobody is signed in). `undefined` means not known yet and does nothing. `options.externalIds` links the person's ids in other systems (`stripe_customer`, `revenuecat_app_user`, `shopify_customer`, `shopware_customer`).                                               |
+| `useVariant(experiment)`                            | Which variant of an A/B test this visitor sees: `undefined` while it is being drawn, then `control` or another key. Reports by itself that the person sees it.                                                                                                                                                                                                                 |
 | `useTrackOnMount(name, properties?)`                | One event per mount, also under StrictMode. `$non_interaction: true` marks an event the person did not cause.                                                                                                                                                                                                                                                                  |
 | `eventIdFor(key)`                                   | A stable event id for a business key (`await eventIdFor("order:123:paid")`), the same in every SDK.                                                                                                                                                                                                                                                                            |
 
@@ -122,5 +123,9 @@ TanStack Start `@mirafive/tanstack`.
   own. Do not `await` or `try` them.
 - **React:** render `<MiraProvider>` once near the root and use `useMira()` below it. Never call
   `createMira()` or `sharedMira()` during render; the provider starts the client in an effect.
+- **A/B tests:** the test is set up in MIRA FIVE (`save_experiment` through its MCP server), the variants
+  are your code. `const variant = useVariant("hero-video")` is `undefined` while it is being drawn (keep the
+  place then), later `"control"` or another key. It reports by itself that the person sees it, so call
+  it in the component that shows the difference.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

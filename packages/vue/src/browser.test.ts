@@ -16,7 +16,8 @@ void mock.module("@mirafive/web", () => ({
   }),
 }));
 
-const { createMiraPlugin, useIdentify, useMira, useTrackOnMount } = await import("./index");
+const { createMiraPlugin, useIdentify, useMira, useTrackOnMount, useVariant } =
+  await import("./index");
 
 interface Node {
   children: Node[];
@@ -58,6 +59,28 @@ function keyOf(key: string) {
   createApp(Page).use(createMiraPlugin({ key })).mount({ children: [] });
   return seen;
 }
+
+test("useVariant is undefined first, then the variant, and reports it once it is on the page", async () => {
+  const said: string[] = [];
+  const client = {
+    ...web.createNoopMira(),
+    variant: async () => "video",
+    exposed: (experiment: string) => void said.push(experiment),
+  };
+  const seen: (string | undefined)[] = [];
+  const Page = defineComponent(() => {
+    const variant = useVariant("hero");
+    return () => {
+      seen.push(variant.value);
+      return h("p", variant.value);
+    };
+  });
+  createApp(Page).use(createMiraPlugin({ client })).mount({ children: [] });
+  expect(said).toEqual([]);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(seen).toEqual([undefined, "video"]);
+  expect(said).toEqual(["hero"]);
+});
 
 test("useIdentify tells a signed-out page from one whose session still loads", async () => {
   const said: string[] = [];

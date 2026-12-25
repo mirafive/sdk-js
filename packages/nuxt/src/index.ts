@@ -9,7 +9,7 @@
  * });
  * ```
  *
- * Components get `useMira()`, `useIdentify()`, `useTrackOnMount()` and `eventIdFor()`, server
+ * Components get `useMira()`, `useIdentify()`, `useTrackOnMount()`, `useVariant()` and `eventIdFor()`, server
  * routes `useServerMira(event)`, `eventIdFor()` and `MiraError`; all are auto-imported. Pageviews on client-side navigation are captured on their own.
  */
 import { fileURLToPath } from "node:url";
@@ -88,7 +88,7 @@ function mirafive(inlineOptions: ModuleOptions = {}, nuxt: NuxtLike): void {
   nuxt.options.plugins.unshift({ src: runtime("plugin.js"), mode: "all" });
 
   nuxt.hook("imports:extend", (imports: { name: string; from: string }[]) => {
-    for (const name of ["useMira", "useIdentify", "useTrackOnMount", "eventIdFor"])
+    for (const name of ["useMira", "useIdentify", "useTrackOnMount", "useVariant", "eventIdFor"])
       imports.push({ name, from: runtime("composables.js") });
   });
 

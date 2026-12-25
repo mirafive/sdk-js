@@ -25,6 +25,11 @@ import {
   type Host,
 } from "./consent/types";
 import { buildContext, readClientHints, type ClientHints, type PageInfo } from "./context";
+import {
+  CONTROL,
+  type ExperimentsEnvironment,
+  type ExperimentsFactory,
+} from "./experiments/control";
 import { field } from "./field";
 import type { HandoffFactory, HandoffUpdate } from "./handoff/control";
 import type { ReplayControl, ReplayEnvironment, ReplayFactory } from "./replay/control";
@@ -163,6 +168,19 @@ export interface Mira<Events extends EventMap = EventMap> {
   group(groupId: string, traits?: Record<string, unknown>): void;
   consent(choice: "auto" | "shopify" | ConsentChoice): void;
   /**
+   * Which variant of an A/B test this visitor sees: `control`, or the key of another one. The test and
+   * its variants are set up in MIRA FIVE; what a variant looks like is your code. It keeps its answer
+   * for the visitor, never rejects, and is `control` when the test does not run or MIRA FIVE does not
+   * answer within 0.8 seconds. `done` gets the answer too, for a page without promises. Call
+   * `exposed` once the person can see it.
+   */
+  variant(key: string, done?: (variant: string) => void): Promise<string>;
+  /**
+   * The person sees the test now, in whichever variant, `control` included: from here on, what they do
+   * counts for it. Reported once per page load, and not at all for who does not take part.
+   */
+  exposed(key: string): void;
+  /**
    * A location the site already has (never one the SDK asks the browser for). Kept in memory and
    * sent only with analytics consent, rounded to 2 decimals (about 1 km). `null` forgets it.
    */
@@ -226,6 +244,8 @@ export interface Parts {
   signals?: SignalsFactory;
   /** Handing the visitor's id to booking and form tools: how the handoff file loads. */
   handoff?: HandoffFactory;
+  /** A/B tests: how the experiments file loads; without it every visitor sees `control`. */
+  experiments?: ExperimentsFactory;
   /** The CMP adapters `consent: 'auto'` tries when the options name none. */
   adapters?: readonly ConsentAdapter[];
   /** Shopify mode: at hand (npm), or loaded the first time a page asks for it (script tag). */
@@ -279,6 +299,9 @@ export function createCore<Events extends EventMap = EventMap>(
   let replay: ReplayControl | undefined;
   let signals: Signals | undefined;
   let handoff: HandoffUpdate | undefined;
+  /** Hands `variant` what `init` settles; a page may ask before. */
+  let begun: ((environment: ExperimentsEnvironment) => void) | undefined;
+  const experiments = parts.experiments?.(new Promise((resolve) => (begun = resolve)));
 
   let status: ConsentStatus = UNKNOWN;
   let anonymousId: string | undefined;
@@ -706,11 +729,13 @@ export function createCore<Events extends EventMap = EventMap>(
         user_id: (analytics() && userId) || undefined,
       }),
       analytics,
-      track: (name, properties, url) =>
-        enqueue("track", name, { properties }, url ? { ...pageNow(), url } : undefined),
+      track: (name, properties, url?: string) =>
+        void enqueue("track", name, { properties }, url ? { ...pageNow(), url } : undefined),
       warn,
       signal,
-    } satisfies ReplayEnvironment & SignalsEnvironment;
+      store,
+    } satisfies ReplayEnvironment & SignalsEnvironment & ExperimentsEnvironment;
+    begun?.(environment);
     const autocapture = settings.autocapture ?? true;
     const on = (flag: keyof AutocaptureOptions) =>
       autocapture === true || (autocapture !== false && autocapture[flag] !== false);
@@ -865,6 +890,12 @@ export function createCore<Events extends EventMap = EventMap>(
       }
       followConsent(choice);
     }),
+    variant: (key, done) => {
+      const answer = (!ended && experiments?.variant(key)) || Promise.resolve(CONTROL);
+      if (done) void answer.then(done);
+      return answer;
+    },
+    exposed: guard("exposed", (key: string) => experiments?.exposed(key)),
     setLocation: guard("setLocation", (next: LocationInput | null) => {
       if (next === null) {
         location = undefined;

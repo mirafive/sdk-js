@@ -168,5 +168,9 @@ the rules that hold for every MIRA FIVE SDK. Every option and the full API are i
   own. Do not `await` or `try` them.
 - **Nuxt:** use the auto-imports (`useMira`, `useServerMira(event)`) instead of creating clients;
   `useServerMira` only in server code.
+- **A/B tests:** the test is set up in MIRA FIVE (`save_experiment` through its MCP server), the variants
+  are your code. `const variant = useVariant("hero-video")` is `undefined` while it is being drawn (keep the
+  place then), later `"control"` or another key. It reports by itself that the person sees it, so call
+  it in the component that shows the difference.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

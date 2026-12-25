@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.4.0 — 2026-12-25
+
+### Added
+
+- `useVariant` from `@mirafive/react`: the variant of an A/B test this visitor sees.
+
+### Changed
+
+- Requires `@mirafive/react` 2.3.0.
+
 ## 2.3.0 — 2026-12-23
 
 ### Added

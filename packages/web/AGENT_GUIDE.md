@@ -69,5 +69,10 @@ Vue, Nuxt or Astro install that framework's package instead; it wraps this one.
   Typeform and Tally widgets and forms by itself, with analytics consent; write no code for it.
   Plain links to them get it only with `handoffLinks: true` (tag: `data-handoff-links="true"`).
   Only Typeform and Tally forms need a hidden field named `mira_aid`.
+- **A/B tests:** the test is set up in MIRA FIVE (`save_experiment` through its MCP server), the variants
+  are your code. `const variant = await mira.variant("hero-video")` (tag:
+  `mira("variant", "hero-video", callback)`) answers `"control"` or another key, never rejects and takes at
+  most 0.8 seconds; call `mira.exposed("hero-video")` once the person can see the difference, for
+  the control too. Leave the control in the page and keep the place of what changes, so nothing jumps.
 - **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
   as `anonymousId` on server events, so a purchase joins the visit and its source.

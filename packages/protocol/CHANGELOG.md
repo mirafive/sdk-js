@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.0 — 2026-12-25
+
+### Added
+
+- `$exposure`, the event that says a person sees their variant of an A/B test: a track event with
+  `{ experiment, variant }`. `experimentKey` is what both may look like, and `validateEvent` checks them.
+
 ## 2.9.0 — 2026-12-23
 
 ### Added

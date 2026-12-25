@@ -26,6 +26,7 @@ import {
   useContext,
   useEffect,
   useRef,
+  useState,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -190,4 +191,34 @@ export function useIdentify(
     else if (before) mira.reset();
     else if (userId === null) mira.identify(null);
   }, [mira, userId]);
+}
+
+/**
+ * Which variant of an A/B test this visitor sees: `undefined` while MIRA FIVE is asked (at most 0.8
+ * seconds, and on a server), then `control` or the key of another variant. Use it in the component
+ * that shows the difference: it reports by itself that the person sees it.
+ *
+ * ```tsx
+ * const variant = useVariant("hero-video");
+ * if (variant === undefined) return <HeroSpace />; // keeps the place, so nothing jumps
+ * return variant === "video" ? <HeroVideo /> : <HeroPicture />;
+ * ```
+ */
+export function useVariant(experiment: string): string | undefined {
+  const mira = useMira();
+  const [shown, setShown] = useState<{ experiment: string; variant: string }>();
+  useEffect(() => {
+    let here = true;
+    void mira.variant(experiment).then((variant) => {
+      if (here) setShown({ experiment, variant });
+    });
+    return () => {
+      here = false;
+    };
+  }, [mira, experiment]);
+  const variant = shown?.experiment === experiment ? shown.variant : undefined;
+  useEffect(() => {
+    if (variant !== undefined) mira.exposed(experiment);
+  }, [mira, experiment, variant]);
+  return variant;
 }

@@ -26,7 +26,7 @@ void mock.module("@mirafive/web", () => ({
   },
 }));
 
-const { MiraProvider, useIdentify, useTrackOnMount } = await import("./index");
+const { MiraProvider, useIdentify, useTrackOnMount, useVariant } = await import("./index");
 
 const isElement = (value: object): value is Element => "nodeType" in value;
 const nothing = () => {};
@@ -110,6 +110,40 @@ describe("useIdentify", () => {
     await show("bob");
     await show(undefined);
     expect(said).toEqual(["reset", "identify:bob", "reset"]);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("useVariant", () => {
+  test("is undefined first, then the variant, and reports it once it is on the page", async () => {
+    const seen: (string | undefined)[] = [];
+    const said: string[] = [];
+    const client = {
+      ...web.createNoopMira(),
+      variant: async (experiment: string) => (experiment === "hero" ? "video" : "control"),
+      exposed: (experiment: string) => void said.push(`${experiment}:${seen.at(-1)}`),
+    };
+    function Hero({ experiment }: { experiment: string }) {
+      seen.push(useVariant(experiment));
+      return null;
+    }
+    const root = createRoot(container());
+    const show = (experiment: string) =>
+      act(async () =>
+        root.render(
+          <MiraProvider client={client}>
+            <Hero experiment={experiment} />
+          </MiraProvider>,
+        ),
+      );
+    await show("hero");
+    expect(seen).toEqual([undefined, "video"]);
+    expect(said).toEqual(["hero:video"]);
+    // Another test in the same place never shows the first one's answer.
+    seen.length = 0;
+    await show("price");
+    expect(seen).toEqual([undefined, "control"]);
+    expect(said).toEqual(["hero:video", "price:control"]);
     await act(async () => root.unmount());
   });
 });

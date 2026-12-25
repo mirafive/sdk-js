@@ -26,7 +26,8 @@
  * What only some pages need is a file of its own beside this one, of the same release, cached for a
  * year and loaded only on a page that needs it: the CMP adapters' subscriptions once a banner is
  * detected, Shopify mode for `data-consent="shopify"`, the recorder for a recorded session,
- * the signals detector for a project that detects them and the visitor id handoff for a page that
+ * the signals detector for a project that detects them, the experiments file for a page that asks for
+ * the variant of an A/B test and the visitor id handoff for a page that
  * embeds Calendly, Cal.com, Typeform or Tally.
  */
 import { watchNavigation } from "./autocapture";
@@ -34,6 +35,7 @@ import { watchEngagement, watchInteractions } from "./behavior";
 import { lazyAdapters, type ConsentFile } from "./consent/lazy";
 import type { ConsentChoice, Host } from "./consent/types";
 import { createCore, type Mira, type MiraOptions, type ShopifyMode } from "./core";
+import { type CreateExperiments, experimentsControl } from "./experiments/control";
 import { type CreateHandoff, handoffControl } from "./handoff/control";
 import { replayControl } from "./replay/control";
 import { scriptLoader } from "./replay/script-loader";
@@ -48,6 +50,8 @@ type Command =
   | "identify"
   | "group"
   | "consent"
+  | "variant"
+  | "exposed"
   | "setLocation"
   | "reset"
   | "flush";
@@ -101,6 +105,7 @@ function boot() {
     replay: replayControl(scriptLoader(tag, document)),
     signals: signalsControl(siblingLoader<CreateSignals>(tag, document, "signals")),
     handoff: handoffControl(siblingLoader<CreateHandoff>(tag, document, "handoff")),
+    experiments: experimentsControl(siblingLoader<CreateExperiments>(tag, document, "experiments")),
     adapters: lazyAdapters(siblingLoader<ConsentFile>(tag, document, "consent")),
     shopify: siblingLoader<ShopifyMode>(tag, document, "shopify"),
     capture: {

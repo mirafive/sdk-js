@@ -12,6 +12,7 @@ export const KEYS = {
   userId: "mira_uid",
   groupId: "mira_gid",
   queue: "mira_q",
+  variants: "mira_ab",
 } as const;
 
 type Key = (typeof KEYS)[keyof typeof KEYS];

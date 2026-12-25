@@ -9,6 +9,7 @@
  */
 import type { Host } from "./consent/types";
 import { createMira as createInstance, type EventMap, type Mira, type MiraOptions } from "./mira";
+import { experimentsControl } from "./experiments/control";
 import { handoffControl } from "./handoff/control";
 import { replayControl } from "./replay/control";
 import { signalsControl } from "./signals/control";
@@ -51,7 +52,8 @@ export { VERSION } from "./version";
  * When the server records the visitor's session and analytics consent is given, the recorder is
  * loaded with a dynamic `import()`, which bundlers split into a chunk of its own: it is not in your
  * main bundle and is never fetched otherwise. The behavior signals detector loads the same way,
- * when the project detects signals.
+ * when the project detects signals, and the experiments file the first time a page asks for a
+ * variant.
  */
 export function createMira<Events extends EventMap = EventMap>(
   options?: MiraOptions,
@@ -64,5 +66,8 @@ export function createMira<Events extends EventMap = EventMap>(
     replayControl(() => import("./replay/recorder").then((module) => module.createReplay)),
     signalsControl(() => import("./signals/detector").then((module) => module.createSignals)),
     handoffControl(() => import("./handoff/handoff").then((module) => module.createHandoff)),
+    experimentsControl(() =>
+      import("./experiments/experiments").then((module) => module.createExperiments),
+    ),
   );
 }

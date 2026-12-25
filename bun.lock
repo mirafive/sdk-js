@@ -35,10 +35,10 @@
     },
     "packages/next": {
       "name": "@mirafive/next",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "dependencies": {
         "@mirafive/node": "workspace:^2.6.0",
-        "@mirafive/react": "workspace:^2.2.0",
+        "@mirafive/react": "workspace:^2.3.0",
       },
       "devDependencies": {
         "@types/react": "catalog:",
@@ -60,11 +60,11 @@
     },
     "packages/nuxt": {
       "name": "@mirafive/nuxt",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "dependencies": {
         "@mirafive/node": "workspace:^2.6.0",
-        "@mirafive/vue": "workspace:^2.2.0",
-        "@mirafive/web": "workspace:^2.8.0",
+        "@mirafive/vue": "workspace:^2.3.0",
+        "@mirafive/web": "workspace:^2.9.0",
       },
       "devDependencies": {
         "vue": "catalog:",
@@ -75,16 +75,16 @@
     },
     "packages/protocol": {
       "name": "@mirafive/protocol",
-      "version": "2.9.0",
+      "version": "2.10.0",
       "bin": {
         "mirafive-validate": "./dist/cli.js",
       },
     },
     "packages/react": {
       "name": "@mirafive/react",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "dependencies": {
-        "@mirafive/web": "workspace:^2.8.0",
+        "@mirafive/web": "workspace:^2.9.0",
       },
       "devDependencies": {
         "@types/react": "catalog:",
@@ -98,10 +98,10 @@
     },
     "packages/tanstack": {
       "name": "@mirafive/tanstack",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "dependencies": {
         "@mirafive/node": "workspace:^2.6.0",
-        "@mirafive/react": "workspace:^2.2.0",
+        "@mirafive/react": "workspace:^2.3.0",
       },
       "devDependencies": {
         "@tanstack/react-start": "^1.169.5",
@@ -120,9 +120,9 @@
     },
     "packages/vue": {
       "name": "@mirafive/vue",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "dependencies": {
-        "@mirafive/web": "workspace:^2.8.0",
+        "@mirafive/web": "workspace:^2.9.0",
       },
       "devDependencies": {
         "vue": "catalog:",
@@ -133,9 +133,9 @@
     },
     "packages/web": {
       "name": "@mirafive/web",
-      "version": "2.8.1",
+      "version": "2.9.0",
       "dependencies": {
-        "@mirafive/protocol": "workspace:^2.9.0",
+        "@mirafive/protocol": "workspace:^2.10.0",
       },
       "devDependencies": {
         "@rrweb/record": "2.2.2",

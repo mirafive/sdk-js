@@ -1,6 +1,6 @@
 {
   "name": "@mirafive/next",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "MIRA FIVE for Next.js: a client provider that reads NEXT_PUBLIC_MIRAFIVE_KEY, React hooks, and a server client that sends after the response with after().",
   "keywords": [
     "analytics",
@@ -60,7 +60,7 @@
   },
   "dependencies": {
     "@mirafive/node": "workspace:^2.6.0",
-    "@mirafive/react": "workspace:^2.2.0"
+    "@mirafive/react": "workspace:^2.3.0"
   },
   "devDependencies": {
     "@types/react": "catalog:",

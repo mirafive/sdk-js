@@ -15,6 +15,11 @@ export function createNoopMira<Events extends EventMap = EventMap>(): Mira<Event
     identify: nothing,
     group: nothing,
     consent: nothing,
+    variant: (_key, done) => {
+      done?.("control");
+      return Promise.resolve("control");
+    },
+    exposed: nothing,
     setLocation: nothing,
     reset: nothing,
     flush: () => Promise.resolve(),

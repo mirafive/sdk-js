@@ -47,6 +47,7 @@ export const reservedEvents = [
   "$file_download",
   "$form_submit",
   "$retract",
+  "$exposure",
 ] as const;
 export type ReservedEvent = (typeof reservedEvents)[number];
 
@@ -56,6 +57,13 @@ export type ReservedEvent = (typeof reservedEvents)[number];
  */
 export const retractReasons = ["duplicate", "spam", "test", "other"] as const;
 export type RetractReason = (typeof retractReasons)[number];
+
+/**
+ * The keys of an A/B test and of its variants. An `$exposure`, a track event with the properties
+ * `{ experiment, variant }`, says that the person sees that variant; the ingest adds `arm`
+ * (`experiment:variant`) for reports.
+ */
+export const experimentKey = /^[a-z0-9][a-z0-9-]{0,59}$/;
 
 /** One purpose's state. `unknown`: the banner is still open, so the event is collected at tier 0. */
 export const consentStates = ["granted", "denied", "unknown"] as const;

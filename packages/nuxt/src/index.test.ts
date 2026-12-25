@@ -83,6 +83,7 @@ describe("@mirafive/nuxt", () => {
       "useMira",
       "useIdentify",
       "useTrackOnMount",
+      "useVariant",
       "eventIdFor",
     ]);
 

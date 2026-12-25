@@ -21,12 +21,16 @@ import {
  */
 import {
   inject,
+  nextTick,
   onMounted,
+  readonly,
+  ref,
   toValue,
   watch,
   type InjectionKey,
   type MaybeRefOrGetter,
   type Plugin,
+  type Ref,
   warn,
 } from "vue";
 
@@ -150,4 +154,24 @@ export function useIdentify(
     },
     { immediate: true },
   );
+}
+
+/**
+ * Which variant of an A/B test this visitor sees: `undefined` while MIRA FIVE is asked (at most 0.8
+ * seconds, and on a server), then `control` or the key of another variant. Use it in the component
+ * that shows the difference: it reports by itself that the person sees it.
+ *
+ * ```ts
+ * const variant = useVariant("hero-video");
+ * ```
+ */
+export function useVariant(experiment: string): Readonly<Ref<string | undefined>> {
+  const mira = useMira();
+  const variant = ref<string>();
+  onMounted(async () => {
+    variant.value = await mira.variant(experiment);
+    await nextTick();
+    mira.exposed(experiment);
+  });
+  return readonly(variant);
 }

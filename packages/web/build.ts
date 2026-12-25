@@ -1,7 +1,8 @@
 /**
  * Besides the npm entry (scripts/build-package.ts), the script-tag files (IIFE, bundled by Bun,
  * minified by terser), with their sizes: dist/mira.js and its siblings, each loaded only on a page
- * that needs it (`mira-consent.js`, `mira-shopify.js`, `mira-recorder.js`, `mira-signals.js`, `mira-handoff.js`),
+ * that needs it (`mira-consent.js`, `mira-shopify.js`, `mira-recorder.js`, `mira-signals.js`, `mira-handoff.js`,
+ * `mira-experiments.js`),
  * and pixel mode's `mira-shopify-pixel.js`. The recorder is also dist/replay/recorder.js, the chunk
  * `createMira` imports dynamically. Both bundle `@rrweb/record`, so the package has no dependency
  * on it and records with exactly the release whose defaults its tests pin.
@@ -33,6 +34,10 @@ const recorderApart: BunPlugin = {
       path: "./handoff/handoff.js",
       external: true,
     }));
+    bundler.onResolve({ filter: /^\.\/experiments\/experiments$/ }, () => ({
+      path: "./experiments/experiments.js",
+      external: true,
+    }));
   },
 };
 await buildPackage(dir, { plugins: [recorderApart] });
@@ -51,10 +56,14 @@ await bundle({
   banner: RRWEB_NOTICE,
 });
 
-// The signals detector and the visitor id handoff for npm: a chunk of their own each, like the
-// recorder's.
+// The signals detector, the visitor id handoff and the experiments file for npm: a chunk of their own
+// each, like the recorder's.
 await bundle({
-  entrypoints: [`${dir}/src/signals/detector.ts`, `${dir}/src/handoff/handoff.ts`],
+  entrypoints: [
+    `${dir}/src/signals/detector.ts`,
+    `${dir}/src/handoff/handoff.ts`,
+    `${dir}/src/experiments/experiments.ts`,
+  ],
   root: `${dir}/src`,
   outdir: `${dir}/dist`,
   format: "esm",
@@ -103,6 +112,7 @@ const integrity = {
   consent: await scriptFile("consent/consent-script.ts", "mira-consent.js"),
   shopify: await scriptFile("shopify/shopify-script.ts", "mira-shopify.js"),
   handoff: await scriptFile("handoff/handoff-script.ts", "mira-handoff.js"),
+  experiments: await scriptFile("experiments/experiments-script.ts", "mira-experiments.js"),
 };
 await scriptFile("snippet.ts", "mira.js", {
   define: { MIRA_INTEGRITY: JSON.stringify(integrity) },
@@ -116,13 +126,14 @@ const kb = (size: number) => `${(size / 1024).toFixed(2)} kB`;
  * them, the recorder only for a recorded session, after the page has loaded.
  */
 const BUDGETS: Record<string, number> = {
-  "mira.js": 9_216,
+  "mira.js": 9_728,
   "mira-consent.js": 3_072,
   "mira-shopify.js": 2_048,
   "mira-shopify-pixel.js": 9_216,
   "mira-recorder.js": 40_960,
   "mira-signals.js": 8_192,
   "mira-handoff.js": 2_048,
+  "mira-experiments.js": 2_048,
 };
 for (const file of Object.keys(BUDGETS)) {
   const bytes = await Bun.file(`${dir}/dist/${file}`).bytes();
@@ -142,6 +153,7 @@ const MARKS = {
   "Shopify mode's parts": "consent-tracking-api",
   autocapture: "$outbound_click",
   "the visitor id handoff": "salesforce_uuid",
+  "the experiments file": "mira_variant",
 };
 const FORBIDDEN: Record<string, (keyof typeof MARKS)[]> = {
   "mira.js": [
@@ -150,6 +162,7 @@ const FORBIDDEN: Record<string, (keyof typeof MARKS)[]> = {
     "the CMP adapters' subscriptions",
     "Shopify mode's parts",
     "the visitor id handoff",
+    "the experiments file",
   ],
   "mira-shopify-pixel.js": [
     "the recorder",
@@ -157,6 +170,7 @@ const FORBIDDEN: Record<string, (keyof typeof MARKS)[]> = {
     "the CMP adapters' subscriptions",
     "Shopify mode's parts",
     "the visitor id handoff",
+    "the experiments file",
     "autocapture",
   ],
 };

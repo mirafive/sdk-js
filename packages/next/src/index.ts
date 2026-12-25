@@ -20,6 +20,7 @@ export {
   useIdentify,
   useMira,
   useTrackOnMount,
+  useVariant,
   type EventMap,
   type IdentifyOptions,
   type Mira,

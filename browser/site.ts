@@ -41,6 +41,9 @@ export interface Site {
   ingest: "up" | "down";
   /** The session the ingest records from its next answer on; `undefined` records nothing. */
   recorded?: string;
+  /** What the ingest answers when a page asks for the variants of its tests, and what was asked. */
+  variants: Record<string, { variant: string; counts: boolean }>;
+  asked: { method?: string; body: Record<string, unknown> }[];
   /** The chunks of the recording that arrived, by their number. */
   chunks: Chunk[];
   /** Every request to the ingest that it took, in order. */
@@ -80,6 +83,12 @@ export async function openSite(): Promise<Site> {
         const body = Buffer.concat(chunks);
         if (site.ingest === "down" || body.length > 512 * 1024) {
           response.writeHead(site.ingest === "down" ? 503 : 400).end("{}");
+          return;
+        }
+        if (url.pathname === "/v1/experiments") {
+          site.asked.push({ method: request.method, body: JSON.parse(body.toString("utf8")) });
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({ experiments: site.variants }));
           return;
         }
         if (url.pathname === "/v1/replay") {
@@ -128,6 +137,8 @@ export async function openSite(): Promise<Site> {
     origin: `http://localhost:${address.port}`,
     pages: {},
     ingest: "up",
+    variants: {},
+    asked: [],
     chunks: [],
     batches: [],
     files: [],
